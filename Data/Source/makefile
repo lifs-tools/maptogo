@@ -2,7 +2,7 @@ DOWNLOAD_FILES = Data/doid-base.obo Data/go-basic.obo Data/chebi_lite.obo Data/c
 
 SCRIPT_FILES = Data/uniprot_to_doid.csv Data/chebi.csv Data/rhea_to_chebi.csv Data/hgnc_to_mondo.csv ../CHEBI_synonyms.csv.gz Data/goa_uniprot.csv.gz # Data/pathbank_to_uniprot.csv Data/chebi_to_pathway.csv
 
-ALL_SPECIES = Data/Saccharomyces_cerevisiae.uniprot.tsv.gz Data/Saccharomyces_cerevisiae.all.tsv.gz Data/Drosophila_melanogaster.uniprot.tsv.gz Data/Drosophila_melanogaster.all.tsv.gz Data/Rattus_norvegicus.uniprot.tsv.gz Data/Rattus_norvegicus.all.tsv.gz Data/Bos_taurus.uniprot.tsv.gz Data/Bos_taurus.all.tsv.gz Data/Caenorhabditis_elegans.uniprot.tsv.gz Data/Caenorhabditis_elegans.all.tsv.gz Data/Danio_rerio.uniprot.tsv.gz Data/Danio_rerio.all.tsv.gz Data/Gallus_gallus.uniprot.tsv.gz Data/Gallus_gallus.all.tsv.gz Data/Sus_scrofa.uniprot.tsv.gz Data/Sus_scrofa.all.tsv.gz Data/Mycobacterium_tuberculosis.uniprot.tsv.gz Data/Mycobacterium_tuberculosis.all.tsv.gz Data/Schizosaccharomyces_pombe.uniprot.tsv.gz Data/Schizosaccharomyces_pombe.all.tsv.gz Data/Bacillus_subtilis.uniprot.tsv.gz Data/Bacillus_subtilis.all.tsv.gz Data/Pseudomonas_aeruginosa.uniprot.tsv.gz Data/Pseudomonas_aeruginosa.all.tsv.gz Data/Escherichia_coli.uniprot.tsv.gz Data/Escherichia_coli.all.tsv.gz Data/Arabidopsis_thaliana.uniprot.tsv.gz Data/Arabidopsis_thaliana.all.tsv.gz Data/Oryza_sativa.uniprot.tsv.gz Data/Oryza_sativa.all.tsv.gz
+ALL_SPECIES = Data/Saccharomyces_cerevisiae.uniprot.tsv.gz Data/Saccharomyces_cerevisiae.all.tsv.gz Data/Drosophila_melanogaster.uniprot.tsv.gz Data/Drosophila_melanogaster.all.tsv.gz Data/Rattus_norvegicus.uniprot.tsv.gz Data/Rattus_norvegicus.all.tsv.gz Data/Bos_taurus.uniprot.tsv.gz Data/Bos_taurus.all.tsv.gz Data/Caenorhabditis_elegans.uniprot.tsv.gz Data/Caenorhabditis_elegans.all.tsv.gz Data/Danio_rerio.uniprot.tsv.gz Data/Danio_rerio.all.tsv.gz Data/Gallus_gallus.uniprot.tsv.gz Data/Gallus_gallus.all.tsv.gz Data/Sus_scrofa.uniprot.tsv.gz Data/Sus_scrofa.all.tsv.gz Data/Mycobacterium_tuberculosis.uniprot.tsv.gz Data/Mycobacterium_tuberculosis.all.tsv.gz Data/Schizosaccharomyces_pombe.uniprot.tsv.gz Data/Schizosaccharomyces_pombe.all.tsv.gz Data/Bacillus_subtilis.uniprot.tsv.gz Data/Bacillus_subtilis.all.tsv.gz Data/Pseudomonas_aeruginosa.uniprot.tsv.gz Data/Pseudomonas_aeruginosa.all.tsv.gz Data/Escherichia_coli.uniprot.tsv.gz Data/Escherichia_coli.all.tsv.gz Data/Arabidopsis_thaliana.uniprot.tsv.gz Data/Arabidopsis_thaliana.all.tsv.gz Data/Oryza_sativa.uniprot.tsv.gz Data/Oryza_sativa.all.tsv.gz Data/Candida_albicans.uniprot.tsv.gz Data/Candida_albicans.all.tsv.gz
 
 
 
@@ -230,6 +230,12 @@ Data/Oryza_sativa.uniprot.tsv.gz:
 Data/Oryza_sativa.all.tsv.gz:
 	wget --tries=10 -O Data/Oryza_sativa.all.tsv.gz "https://ftp.ensemblgenomes.ebi.ac.uk/pub/plants/current/fasta/oryza_sativa/cds/Oryza_sativa.IRGSP-1.0.cds.all.fa.gz"
 
+Data/Candida_albicans.uniprot.tsv.gz:
+	wget --tries=10 -O Data/Candida_albicans.uniprot.tsv.gz "https://ftp.ensemblgenomes.ebi.ac.uk/pub/fungi/current/tsv/candida_albicans/Candida_albicans.GCA000182965v3.${ENSEMBL_VERSION_ID2}.uniprot.tsv.gz"
+
+Data/Candida_albicans.all.tsv.gz:
+	wget --tries=10 -O Data/Candida_albicans.all.tsv.gz "https://ftp.ensemblgenomes.ebi.ac.uk/pub/fungi/current/fasta/candida_albicans/cds/Candida_albicans.GCA000182965v3.cds.all.fa.gz"
+
 
 
 
@@ -243,7 +249,7 @@ Data/HGNC.csv:
 # Uniprot
 Data/uniprot.csv.gz:
 	# revieved = True
-	wget --tries=10 -O Data/uniprot.csv.gz "https://rest.uniprot.org/uniprotkb/stream?compressed=true&fields=accession%2Corganism_id%2Cgene_primary%2Cgo%2Cec%2Cprotein_families%2Cxref_mim_full%2Cxref_hgnc_full%2Cxref_ensembl_full%2Cxref_geneid%2Creviewed%2Ckeyword%2Ccc_function&format=tsv&query=%28%28taxonomy_id%3A9606%29+OR+%28taxonomy_id%3A10090%29+OR+%28taxonomy_id%3A4932%29+OR+%28taxonomy_id%3A562%29+OR+%28taxonomy_id%3A7227%29+OR+%28taxonomy_id%3A10116%29+OR+%28taxonomy_id%3A9913%29+OR+%28taxonomy_id%3A6239%29+OR+%28taxonomy_id%3A237561%29+OR+%28taxonomy_id%3A405534%29+OR+%28taxonomy_id%3A3702%29+OR+%28taxonomy_id%3A4550%29+OR+%28taxonomy_id%3A7955%29+OR+%28taxonomy_id%3A1423%29+OR+%28taxonomy_id%3A4896%29+OR+%28taxonomy_id%3A83332%29+OR+%28taxonomy_id%3A9031%29+OR+%28taxonomy_id%3A9823%29%29"
+	wget --tries=10 -O Data/uniprot.csv.gz "https://rest.uniprot.org/uniprotkb/stream?compressed=true&fields=accession%2Corganism_id%2Cgene_primary%2Cgo%2Cec%2Cprotein_families%2Cxref_mim_full%2Cxref_hgnc_full%2Cxref_ensembl_full%2Cxref_geneid%2Creviewed%2Ckeyword%2Ccc_function&format=tsv&query=%28%28taxonomy_id%3A9606%29+OR+%28taxonomy_id%3A10090%29+OR+%28taxonomy_id%3A4932%29+OR+%28taxonomy_id%3A562%29+OR+%28taxonomy_id%3A7227%29+OR+%28taxonomy_id%3A10116%29+OR+%28taxonomy_id%3A9913%29+OR+%28taxonomy_id%3A6239%29+OR+%28taxonomy_id%3A237561%29+OR+%28taxonomy_id%3A405534%29+OR+%28taxonomy_id%3A3702%29+OR+%28taxonomy_id%3A4550%29+OR+%28taxonomy_id%3A237561%29+OR+%28taxonomy_id%3A7955%29+OR+%28taxonomy_id%3A1423%29+OR+%28taxonomy_id%3A4896%29+OR+%28taxonomy_id%3A83332%29+OR+%28taxonomy_id%3A9031%29+OR+%28taxonomy_id%3A9823%29%29"
 
 
 # GO

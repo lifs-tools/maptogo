@@ -275,13 +275,14 @@ if all_species:
         'Caenorhabditis elegans': "6239",
         'Pseudomonas aeruginosa': "287",
         'Arabidopsis thaliana': "3702",
-        'Oryza sativa': "4550",
+        'Oryza sativa': "4530",
         'Danio rerio': "7955",
         'Bacillus subtilis': "1423",
         'Schizosaccharomyces pombe': "4896",
         'Gallus gallus': "9031",
         'Sus scrofa': "9823",
         'Mycobacterium tuberculosis': "83332",
+        'Candida albicans': "237561",
 
     }
     ensembl_files = [
@@ -296,13 +297,14 @@ if all_species:
         ("Data/Caenorhabditis_elegans.uniprot.tsv.gz", "6239", "Data/Caenorhabditis_elegans.all.tsv.gz"),
         ("Data/Pseudomonas_aeruginosa.uniprot.tsv.gz", "287", "Data/Pseudomonas_aeruginosa.all.tsv.gz"),
         ("Data/Arabidopsis_thaliana.uniprot.tsv.gz", "3702", "Data/Arabidopsis_thaliana.all.tsv.gz"),
-        ("Data/Oryza_sativa.uniprot.tsv.gz", "4550", "Data/Oryza_sativa.all.tsv.gz"),
+        ("Data/Oryza_sativa.uniprot.tsv.gz", "4530", "Data/Oryza_sativa.all.tsv.gz"),
         ("Data/Danio_rerio.uniprot.tsv.gz", "7955", "Data/Danio_rerio.all.tsv.gz"),
         ("Data/Bacillus_subtilis.uniprot.tsv.gz", "1423", "Data/Bacillus_subtilis.all.tsv.gz"),
         ("Data/Schizosaccharomyces_pombe.uniprot.tsv.gz", "4896", "Data/Schizosaccharomyces_pombe.all.tsv.gz"),
         ("Data/Gallus_gallus.uniprot.tsv.gz", "9031", "Data/Gallus_gallus.all.tsv.gz"),
         ("Data/Sus_scrofa.uniprot.tsv.gz", "9823", "Data/Sus_scrofa.all.tsv.gz"),
         ("Data/Mycobacterium_tuberculosis.uniprot.tsv.gz", "83332", "Data/Mycobacterium_tuberculosis.all.tsv.gz"),
+        ("Data/Candida_albicans.uniprot.tsv.gz", "237561", "Data/Candida_albicans.all.tsv.gz"),
     ]
     reactomes = {
         "9606": "HSA",
@@ -316,13 +318,14 @@ if all_species:
         "287": None,
         "3702": None,
         "405534": None,
-        "4550": None,
+        "4530": "OSA",
         "7955": "DRE",
         "1423": None,
-        "4896": None,
+        "4896": "SPO",
         "9031": "GGA",
         "9823": "SSC",
         "83332": "MTU",
+        "237561": "CAL",
     }
 
 else:
@@ -381,7 +384,8 @@ class Term:
         moea_pos = relations_str.find("MOEA:00000") # needs to be MOEA:00000, term types between 001 and 099
         term_type = EDS.TermType(int(relations_str[moea_pos + 5 : moea_pos + 12])) if moea_pos > -1 else EDS.TermType.DOMAIN_TERM
         id_str = self.joining(self.id)
-        return f"{id_str}\t{self.name}\t{term_type.value}\t{'|'.join(relations)}\t{self.joining(self.synonyms)}\t{self.joining(self.namespace)}\t{self.joining(self.categories)}\t{self.description.replace("\t", " ")}"
+        #return f"{id_str}\t{self.name}\t{term_type.value}\t{'|'.join(relations)}\t{self.joining(self.synonyms)}\t{self.joining(self.namespace)}\t{self.joining(self.categories)}\t"
+        return f"{id_str}\t{self.name}\t{term_type.value}\t{'|'.join(relations)}\t{self.joining(self.synonyms)}\t{self.joining(self.namespace)}\t{self.joining(self.categories)}\t{self.description.replace("\t", " ").replace("\n", " ").replace("\r", " ")}"
 
 
     def copy(self):

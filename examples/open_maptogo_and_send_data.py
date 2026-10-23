@@ -24,14 +24,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
-
-
+uiae
 import requests
 import json
 
 
 # The URL you want to send the POST request to
 url = "https://maptogo.lifs-tools.org"
+url = "https://localhost:8040"
 
 # Data to send in the POST request (as a dictionary)
 data = {

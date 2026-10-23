@@ -207,22 +207,23 @@ except Exception as e:
     organisms = {
         'Mus musculus': 'NCBITaxon:10090',
         'Homo sapiens': "NCBITaxon:9606",
-        'Bacillus cereus': "NCBITaxon:405534",
-        'Saccharomyces cerevisiae': "NCBITaxon:4932",
-        'Escherichia coli': "NCBITaxon:562",
-        'Drosophila melanogaster': "NCBITaxon:7227",
-        'Rattus norvegicus': "NCBITaxon:10116",
-        'Bos taurus': "NCBITaxon:9913",
-        'Caenorhabditis elegans': "NCBITaxon:6239",
-        'Pseudomonas aeruginosa': "NCBITaxon:287",
-        'Arabidopsis thaliana': "NCBITaxon:3702",
-        'Oryza sativa': "NCBITaxon:4550",
-        'Danio rerio': "NCBITaxon:7955",
-        'Bacillus subtilis': "NCBITaxon:1423",
-        'Schizosaccharomyces pombe': "NCBITaxon:4896",
-        'Gallus gallus': "NCBITaxon:9031",
-        'Sus scrofa': "NCBITaxon:9823",
-        'Mycobacterium tuberculosis': "NCBITaxon:83332",
+        # 'Bacillus cereus': "NCBITaxon:405534",
+        # 'Saccharomyces cerevisiae': "NCBITaxon:4932",
+        # 'Escherichia coli': "NCBITaxon:562",
+        # 'Drosophila melanogaster': "NCBITaxon:7227",
+        # 'Rattus norvegicus': "NCBITaxon:10116",
+        # 'Bos taurus': "NCBITaxon:9913",
+        # 'Caenorhabditis elegans': "NCBITaxon:6239",
+        # 'Pseudomonas aeruginosa': "NCBITaxon:287",
+        # 'Arabidopsis thaliana': "NCBITaxon:3702",
+        # 'Oryza sativa': "NCBITaxon:4530",
+        # 'Danio rerio': "NCBITaxon:7955",
+        # 'Bacillus subtilis': "NCBITaxon:1423",
+        # 'Schizosaccharomyces pombe': "NCBITaxon:4896",
+        # 'Gallus gallus': "NCBITaxon:9031",
+        # 'Sus scrofa': "NCBITaxon:9823",
+        # 'Mycobacterium tuberculosis': "NCBITaxon:83332",
+        # 'Candida albicans': "NCBITaxon:237561",
     }
 
 
@@ -723,9 +724,54 @@ def submit():
     return jsonify({"status": "ok", "uid": session_id})
 
 
+import os
+from dash import Dash
+
+
+class IgnoredFoldersDash(Dash):
+  """Custom Dash subclass that allows excluding specific folders
+
+  from triggering automatic Python code reloads in debug mode.
+  """
+
+  def __init__(self, *args, ignored_folders=None, **kwargs):
+    super().__init__(*args, **kwargs)
+    self.ignored_folders = ignored_folders or []
+
+  def _inject_exclusions(self, kwargs):
+    # Only modify kwargs if reloading is active / debug is True
+    if self.ignored_folders:
+      exclude_patterns = list(kwargs.get("exclude_patterns", []))
+
+      for folder in self.ignored_folders:
+        abs_folder = os.path.abspath(folder)
+        # Add absolute and relative wildcard patterns to match
+        # the folder and all nested subfolders/files recursively
+        exclude_patterns.extend([
+            os.path.join(abs_folder, "*"),
+            os.path.join(abs_folder, "**", "*"),
+            f"*/{folder}/*",
+            f"*/{folder}/**/*",
+        ])
+
+      kwargs["exclude_patterns"] = exclude_patterns
+    return kwargs
+
+  def run(self, *args, **kwargs):
+    kwargs = self._inject_exclusions(kwargs)
+    return super().run(*args, **kwargs)
+
+  def run_server(self, *args, **kwargs):
+    # Backwards compatibility wrapper for older run_server syntax
+    kwargs = self._inject_exclusions(kwargs)
+    return super().run_server(*args, **kwargs)
+
+
+
 
 # Create the Dash app
-app = Dash("app", update_title = None, server = server)
+#app = Dash("app", update_title = None, server = server)
+app = IgnoredFoldersDash("app", ignored_folders=["examples", "Data"], update_title = None, server = server)
 app.secret_key = "".join(chr(c) for c in np.random.randint(33, 127, 100))
 server.secret_key = app.secret_key
 app.title = APPLICATION_SHORT_TITLE
