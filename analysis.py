@@ -615,6 +615,7 @@ def submit():
         return jsonify({"status": "error", "reason": "No session for uid"}), 403
 
     if session_id not in sessions:
+        logger.info(f"Session via submit: {session_id}")
     session = get_session(sessions, session_store, session_id, SessionEntry, create = True)
     ui = session.ui
     organism = None
@@ -798,6 +799,10 @@ def get_aggrid_modal(name, molecule):
                 'field': "molecule",
                 "headerName": molecule,
                 "cellRenderer": "MoleculeRenderer",
+            },
+            {
+                'field': "weight",
+                "headerName": "Weight",
             },
             {
                 'field': "regulated",
@@ -3794,26 +3799,38 @@ def open_term_window(
 
     if with_lipids:
         background_lipids = set(background_lipids.keys())
-        lipid_table = [{"molecule_id": molecule, "molecule": molecule, "regulated": molecule_regulated(molecule, "l")} for molecule in molecules if molecule in background_lipids]
+        lipid_table = [{
+            "molecule_id": molecule,
+            "molecule": molecule,
+            "weight": result.source_terms[molecule],
+            "regulated": molecule_regulated(molecule, "l")
+        } for molecule in molecules if molecule in background_lipids]
 
     if with_proteins:
         protein_table = [
             {
                 "molecule_id": molecule,
                 "molecule": molecule.replace("UNIPROT:", "") + f" ({ontology.proteins[molecule].name})" if molecule in ontology.proteins else "",
+                "weight": result.source_terms[molecule],
                 "regulated": molecule_regulated(molecule, "p")
             } for molecule in molecules if molecule in background_proteins
         ]
 
     if with_metabolites:
-        metabolite_table = [{"molecule_id": molecule, "molecule": molecule, "regulated": molecule_regulated(molecule, "m")} for molecule in molecules if molecule in background_metabolites]
+        metabolite_table = [{
+            "molecule_id": molecule,
+            "molecule": molecule,
+            "weight": result.source_terms[molecule],
+            "regulated": molecule_regulated(molecule, "m"),
+        } for molecule in molecules if molecule in background_metabolites]
 
     if with_transcripts:
         transcript_table = [
             {
                 "molecule_id": molecule,
                 "molecule": molecule + f" ({ontology.transcripts[m].name})" if m in ontology.transcripts else "",
-                "regulated": molecule_regulated(molecule, "t")
+                "weight": result.source_terms[molecule],
+                "regulated": molecule_regulated(molecule, "t"),
             } for molecule in molecules if molecule in background_transcripts and (m := molecule.split(".")[0])
         ]
 

@@ -650,7 +650,6 @@ class EnrichmentOntology:
         transcript_set = {},
         use_bounded_fatty_acyls = False,
     ):
-        search_terms = defaultdict(list)
         all_parent_nodes = {}
         all_paths = []
         start_term_counter = defaultdict(list)
@@ -784,23 +783,57 @@ class EnrichmentOntology:
             aggregated_paths[start_term] = [start_term_counter[start_term], parent_nodes if len(start_term_counter[start_term]) == 1 else {}]
 
         # define a recursive knowlegde graph traversal function
-        def knowlegde_graph_traversal(term, search_terms, parent_nodes, molecule_input_names):
-            if term.domains: search_terms[term] += molecule_input_names
-            for relation_term in term.relations:
-                if relation_term in parent_nodes: continue
-                parent_nodes[relation_term] = term
-                knowlegde_graph_traversal(relation_term, search_terms, parent_nodes, molecule_input_names)
+        helena = {"UNIPROT:P12882", "UNIPROT:P21817", "UNIPROT:O14983", "UNIPROT:P11217", "UNIPROT:Q92523"}
+        cristina = {"UNIPROT:P97819", "UNIPROT:P47713", "UNIPROT:Q3TFD2", "UNIPROT:Q8K1N1", "UNIPROT:Q91V01"}
+
+        from collections import deque
+        search_terms = {} #defaultdict(dict)
+        def knowlegde_graph_traversal(start_term, search_terms, parent_nodes, molecule_input_names, start_weight = 1):
+            queue = deque()
+            #if len(cristina & set(start_term.term_id)) > 0: start_weight += 1
+            queue.append((start_term, start_weight))
+            while len(queue) > 0:
+                term, weight = queue.popleft()
+                if term.domains:
+                    s = search_terms.setdefault(term, {})
+                    s[molecule_input_names] = max(weight, s.setdefault(molecule_input_names, 0))
+                    #.append((molecule_input_names, weight))
+                for relation_term in term.relations:
+                    new_weight = weight
+                    if term.term_id_str.find("R-") > -1: new_weight *= 0.5
+                    if len(cristina & set(term.term_id)) > 0:
+                        new_weight += 0.5
+
+                    if relation_term in parent_nodes:
+                        if relation_term.domains:
+                            s = search_terms.setdefault(relation_term, {})
+                            s[molecule_input_names] = max(new_weight, s.setdefault(molecule_input_names, 0))
+                        continue
+                    parent_nodes[relation_term] = term
+                    queue.append((relation_term, new_weight))
+                    #knowlegde_graph_traversal(relation_term, search_terms, parent_nodes, molecule_input_names, new_weight)
 
         # run the knowlegde graph traversal function with the start terms
         for start_term, (molecule_input_names, parent_nodes) in aggregated_paths.items():
-            knowlegde_graph_traversal(start_term, search_terms, parent_nodes, molecule_input_names)
+            knowlegde_graph_traversal(start_term, search_terms, parent_nodes, tuple(molecule_input_names))
 
         for _, start_term, parent_nodes in all_paths:
             if len(start_term_counter[start_term]) == 1: continue
             # do this weird stunt so that all entries in parent_nodes are preserved
             parent_nodes |= dict(aggregated_paths[start_term][1]) | parent_nodes
 
-        return {term: set(term_molecules) for term, term_molecules in search_terms.items()}, all_parent_nodes
+        search_term_results = {}
+        for term, term_molecules in search_terms.items():
+            weights = {}
+            for molecules, weight in term_molecules.items():
+                for molecule in molecules:
+                    if molecule == "TG 42:0" and "R-HSA-75109" in term.term_id: print(molecule, weight)
+                    weights[molecule] = max(weight, weights.setdefault(molecule, 0))
+            search_term_results[term] = weights
+
+        return search_term_results, all_parent_nodes
+
+        return {term: set(aa for a, b in term_molecules for aa in a) for term, term_molecules in search_terms.items()}, all_parent_nodes
 
 
 
@@ -927,6 +960,12 @@ class EnrichmentOntology:
         targets = set.union(*target_molecules.values())
         len_target_set = len(targets)
 
+        # U: Hintergrundmenge aller identifizierten Biomoleküle, Größe $N = \vert{}U\vert{}$.
+        # H ⊂ U: Menge der regulierten Biomoleküle (Treffer), Größe $k = \vert{}H\vert{}$.
+        # S ⊂ U: Menge der mit Pathway $P$ assoziierten Biomoleküle, Größe $m = \vert{}S\vert{}$.
+        # v_i = w falls i in S
+        # v = 0 sonst
+
         try: # C++ implementation, just way faster
             side = 2 if term_regulation == "greater" else (1 if term_regulation == "less" else 0)
             for i, (term, term_molecules) in enumerate(search_terms.items()):
@@ -948,25 +987,72 @@ class EnrichmentOntology:
 
 
         except Exception as e:
+
+            from scipy.stats import gamma
+            def gamma_pvalue(s_obs: float, alpha: float, theta: float) -> float:
+                """
+                Berechnet p = 1 - F_Gamma(s_obs; alpha, theta)
+                mit Shape-Parameter alpha > 0 und Scale-Parameter theta > 0.
+                """
+                if alpha <= 0 or theta <= 0:
+                    raise ValueError("alpha and theta must be positive")
+                if s_obs <= 0:
+                    return 1.0
+                return float(gamma.sf(s_obs, a=alpha, scale=theta))
+
             logger.error("".join(traceback.format_tb(e.__traceback__)))
             logger.error("C++ implementation of fisher exact test failed.")
             for i, (term, term_molecules) in enumerate(search_terms.items()):
                 if not (term.domains & enrichment_domains): continue
-                target_number = len(term_molecules & targets)
-                a, b, c, d = (
-                    target_number,
-                    len(term_molecules) - target_number,
-                    len_target_set - target_number,
-                    num_background - len(term_molecules) - len_target_set + target_number,
-                )
-                p_hyp = stats.fisher_exact([[a, b], [c, d]], alternative = term_regulation)[1]
-                if p_hyp == 0: continue
+
+                N = num_background
+                H = targets # regulated
+                k = len(H)
+                S = set(term_molecules.keys()) # associated
+                t = {tar.replace("UNIPROT:", "") for tar in targets}
+                S_obs = sum(term_molecules[molecule] for molecule in (t & term_molecules.keys()))
+                v_all = np.array(list(term_molecules.values()) + [0] * (N - len(term_molecules)))
+
+                v_s = np.asarray(tuple(term_molecules.values()), dtype=np.float64)
+                m = v_s.size
+                if N < 2 or m > N:
+                    raise ValueError("Invalid n_universe or |S| > N")
+                if m == 0:
+                    bg_mean, bg_var = 0.0, 0.0
+                else:
+                    v_bar = float(v_s.sum() / N)
+                    ss = float(np.sum((v_s - v_bar) ** 2) + (N - m) * (v_bar ** 2))
+                    bg_mean, bg_var = v_bar, ss / (N - 1)
+
+                hits_mean, hits_var = k * bg_mean, k * bg_var * (1 - (k - 1) / (N - 1))
+                alpha = hits_mean**2 / hits_var
+                theta = hits_var / hits_mean
+                if alpha <= 0 or theta <= 0 or np.isnan(alpha) or np.isnan(theta): continue
+                p_hyp = gamma_pvalue(S_obs, alpha, theta)
+                if p_hyp in {0, np.nan}: continue
                 result_list[i] = OntologyResult(
                     term,
                     p_hyp,
                     term_molecules,
-                    [a, b, c, d]
+                    [1, 2, 3, 4],
                 )
+
+
+                # target_number = len(term_molecules & targets)
+                # a, b, c, d = (
+                #     target_number,
+                #     len(term_molecules) - target_number,
+                #     len_target_set - target_number,
+                #     num_background - len(term_molecules) - len_target_set + target_number,
+                # )
+                # p_hyp = stats.fisher_exact([[a, b], [c, d]], alternative = term_regulation)[1]
+                # if p_hyp == 0: continue
+                # result_list[i] = OntologyResult(
+                #     term,
+                #     p_hyp,
+                #     term_molecules,
+                #     [a, b, c, d]
+                # )
 
         results = [result for result in result_list if result != None]
         if multiple_test_correction != "no" and len(results) > 1:
