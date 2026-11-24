@@ -573,13 +573,13 @@ class EnrichmentOntology:
         ontology_terms = self.ontology_terms
         try:
             with zstd.open(file_name, mode="rt", encoding="utf-8", newline = "") as f:
-                #term_list = [(OntologyTerm(category_dict, domain_dict, *(row := line.strip("\n").split("\t"))), row[4]) for line in f]
-                term_list = []
-                for i, line in enumerate(f):
-                    try:
-                        term_list.append((OntologyTerm(category_dict, domain_dict, *(row := line.strip("\n").split("\t"))), row[4]))
-                    except Exception as e:
-                        print(i, e)
+                term_list = [(OntologyTerm(category_dict, domain_dict, *(row := line.strip("\n").split("\t"))), row[4]) for line in f]
+                # term_list = []
+                # for i, line in enumerate(f):
+                #     try:
+                #         term_list.append((OntologyTerm(category_dict, domain_dict, *(row := line.strip("\n").split("\t"))), row[4]))
+                #     except Exception as e:
+                #         print(i, e)
 
             for term, synonyms in term_list:
                 term.relations = [term_list[p][0] for p in term.relations]
@@ -648,6 +648,7 @@ class EnrichmentOntology:
                 ontology_terms[tokens[0]].relations.append(ontology_terms[tokens[1]])
         except Exception as e:
             logger.warning(f"'{current_path}/Data/additional_links.csv' not available, skip")
+
 
 
     @maptogo_profile
