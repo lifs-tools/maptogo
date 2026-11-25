@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[2]))
-import EnrichmentDataStructure  as EDS
+import EnrichmentDataStructure as EDS
 
 from pygoslin.parser.Parser import LipidParser
 from pygoslin.domain.LipidLevel import LipidLevel
@@ -13,6 +13,16 @@ import pandas as pd
 import zipfile
 import json
 import re
+import sqlite3
+import csv
+
+pathway_descriptions = {}
+
+conn = sqlite3.connect("Data/gk_current.sqlite")
+cur = conn.cursor()
+
+cur.execute("SELECT s.identifier, sm.text FROM DatabaseObject AS d INNER JOIN StableIdentifier s ON d.stableIdentifier = s.DB_ID INNER JOIN Event_2_summation AS e ON d.DB_ID = e.DB_ID INNER JOIN Summation AS sm ON e.summation = sm.DB_ID WHERE d._class = 'Pathway';")
+pathway_descriptions = {row[0]: row[1] for row in cur.fetchall()}
 
 
 
@@ -266,25 +276,36 @@ if all_species:
         'Caenorhabditis elegans': "6239",
         'Pseudomonas aeruginosa': "287",
         'Arabidopsis thaliana': "3702",
-        'Oryza sativa': "4550",
+        'Oryza sativa': "4530",
         'Danio rerio': "7955",
         'Bacillus subtilis': "1423",
-        'Schizosaccharobyces pombe': "4896",
+        'Schizosaccharomyces pombe': "4896",
         'Gallus gallus': "9031",
         'Sus scrofa': "9823",
+        'Mycobacterium tuberculosis': "83332",
+        'Candida albicans': "237561",
 
     }
     ensembl_files = [
-        ("Data/Homo_sapiens.uniprot.tsv.gz", "9606", "Data/Homo_sapiens.all.tsv.gz"),
-        ("Data/Mus_musculus.uniprot.tsv.gz", "10090", "Data/Mus_musculus.all.tsv.gz"),
-        ("Data/Saccharomyces_cerevisiae.uniprot.tsv.gz", "4932", "Data/Saccharomyces_cerevisiae.all.tsv.gz"),
-        ("Data/Drosophila_melanogaster.uniprot.tsv.gz", "7227", "Data/Drosophila_melanogaster.all.tsv.gz"),
-        ("Data/Rattus_norvegicus.uniprot.tsv.gz", "10116", "Data/Rattus_norvegicus.all.tsv.gz"),
+        ("Data/Homo_sapiens.uniprot.tsv.gz", "9606", "Data/Homo_sapiens.all.tsv.gz", "Data/Homo_sapiens_expr_simple.tsv.gz"),
+        ("Data/Mus_musculus.uniprot.tsv.gz", "10090", "Data/Mus_musculus.all.tsv.gz", "Data/Mus_musculus_expr_simple.tsv.gz"),
+        #
+        ("Data/Saccharomyces_cerevisiae.uniprot.tsv.gz", "4932", "Data/Saccharomyces_cerevisiae.all.tsv.gz", None),
+        ("Data/Escherichia_coli.uniprot.tsv.gz", "562", "Data/Escherichia_coli.all.tsv.gz", None),
+        ("Data/Drosophila_melanogaster.uniprot.tsv.gz", "7227", "Data/Drosophila_melanogaster.all.tsv.gz", None),
+        ("Data/Rattus_norvegicus.uniprot.tsv.gz", "10116", "Data/Rattus_norvegicus.all.tsv.gz", None),
         ("Data/Bos_taurus.uniprot.tsv.gz", "9913", "Data/Bos_taurus.all.tsv.gz"),
-        ("Data/Caenorhabditis_elegans.uniprot.tsv.gz", "6239", "Data/Caenorhabditis_elegans.all.tsv.gz"),
-        ("Data/Danio_rerio.uniprot.tsv.gz", "7955", "Data/Danio_rerio.all.tsv.gz"),
-        ("Data/Gallus_gallus.uniprot.tsv.gz", "9031", "Data/Gallus_gallus.all.tsv.gz"),
-        ("Data/Sus_scrofa.uniprot.tsv.gz", "9823", "Data/Sus_scrofa.all.tsv.gz"),
+        ("Data/Caenorhabditis_elegans.uniprot.tsv.gz", "6239", "Data/Caenorhabditis_elegans.all.tsv.gz", None),
+        ("Data/Pseudomonas_aeruginosa.uniprot.tsv.gz", "287", "Data/Pseudomonas_aeruginosa.all.tsv.gz", None),
+        ("Data/Arabidopsis_thaliana.uniprot.tsv.gz", "3702", "Data/Arabidopsis_thaliana.all.tsv.gz", None),
+        ("Data/Oryza_sativa.uniprot.tsv.gz", "4530", "Data/Oryza_sativa.all.tsv.gz", None),
+        ("Data/Danio_rerio.uniprot.tsv.gz", "7955", "Data/Danio_rerio.all.tsv.gz", None),
+        ("Data/Bacillus_subtilis.uniprot.tsv.gz", "1423", "Data/Bacillus_subtilis.all.tsv.gz", None),
+        ("Data/Schizosaccharomyces_pombe.uniprot.tsv.gz", "4896", "Data/Schizosaccharomyces_pombe.all.tsv.gz", None),
+        ("Data/Gallus_gallus.uniprot.tsv.gz", "9031", "Data/Gallus_gallus.all.tsv.gz", None),
+        ("Data/Sus_scrofa.uniprot.tsv.gz", "9823", "Data/Sus_scrofa.all.tsv.gz", None),
+        ("Data/Mycobacterium_tuberculosis.uniprot.tsv.gz", "83332", "Data/Mycobacterium_tuberculosis.all.tsv.gz", None),
+        ("Data/Candida_albicans.uniprot.tsv.gz", "237561", "Data/Candida_albicans.all.tsv.gz", None),
     ]
     reactomes = {
         "9606": "HSA",
@@ -298,12 +319,14 @@ if all_species:
         "287": None,
         "3702": None,
         "405534": None,
-        "4550": None,
+        "4530": "OSA",
         "7955": "DRE",
         "1423": None,
-        "4896": None,
+        "4896": "SPO",
         "9031": "GGA",
         "9823": "SSC",
+        "83332": "MTU",
+        "237561": "CAL",
     }
 
 else:
@@ -313,8 +336,8 @@ else:
         'Mus musculus': "10090",
     }
     ensembl_files = [
-        ("Data/Homo_sapiens.uniprot.tsv.gz", "9606", "Data/Homo_sapiens.all.tsv.gz"),
-        ("Data/Mus_musculus.uniprot.tsv.gz", "10090", "Data/Mus_musculus.all.tsv.gz"),
+        ("Data/Homo_sapiens.uniprot.tsv.gz", "9606", "Data/Homo_sapiens.all.tsv.gz", "Data/Homo_sapiens_expr_simple.tsv.gz"),
+        ("Data/Mus_musculus.uniprot.tsv.gz", "10090", "Data/Mus_musculus.all.tsv.gz", "Data/Mus_musculus_expr_simple.tsv.gz"),
     ]
     reactomes = {
         "9606": "HSA",
@@ -325,7 +348,7 @@ species_set = set(species.values())
 
 
 class Term:
-    def __init__(self, _id, _name, _relations = None, _synonyms = None, _namespace = None, _xref = None, upper = False, _categories = None):
+    def __init__(self, _id, _name, _relations = None, _synonyms = None, _namespace = None, _xref = None, upper = False, _categories = None, _description = ""):
         if _relations == None: _relations = set()
         if _synonyms == None: _synonyms = set()
         if _namespace == None: _namespace = set()
@@ -339,7 +362,7 @@ class Term:
         self.namespace = set(_namespace) if type(_namespace) in {list, set} else {_namespace}
         self.xref = set(_xref) if type(_xref) in {list, set} else {_xref}
         self.categories = set(_categories) if type(_categories) in {list, set} else {_categories}
-
+        self.description = _description if type(_description) == str else ""
 
     def get_first_id(self):
         return list(self.id)[0]
@@ -360,13 +383,14 @@ class Term:
                     relations.append(str(p))
         relations_str = self.joining(self.relations)
         moea_pos = relations_str.find("MOEA:00000") # needs to be MOEA:00000, term types between 001 and 099
-        term_type = EDS.TermType(int(relations_str[moea_pos + 5 : moea_pos + 12])) if moea_pos > -1 else EDS.TermType.UNCLASSIFIED_TERM
+        term_type = EDS.TermType(int(relations_str[moea_pos + 5 : moea_pos + 12])) if moea_pos > -1 else EDS.TermType.DOMAIN_TERM
         id_str = self.joining(self.id)
-        return f"{id_str}\t{self.name}\t{term_type.value}\t{'|'.join(relations)}\t{self.joining(self.synonyms)}\t{self.joining(self.namespace)}\t{self.joining(self.categories)}"
+        #return f"{id_str}\t{self.name}\t{term_type.value}\t{'|'.join(relations)}\t{self.joining(self.synonyms)}\t{self.joining(self.namespace)}\t{self.joining(self.categories)}\t"
+        return f"{id_str}\t{self.name}\t{term_type.value}\t{'|'.join(relations)}\t{self.joining(self.synonyms)}\t{self.joining(self.namespace)}\t{self.joining(self.categories)}\t{self.description.replace("\t", " ").replace("\n", " ").replace("\r", " ")}"
 
 
     def copy(self):
-        return Term(set(self.id), self.name, set(self.relations), set(self.synonyms), set(self.namespace), set(self.xref), _categories = set(self.categories))
+        return Term(set(self.id), self.name, set(self.relations), set(self.synonyms), set(self.namespace), set(self.xref), _categories = set(self.categories), _description = self.description)
 
 
     def merge(self, copy):
@@ -376,6 +400,8 @@ class Term:
         self.namespace |= copy.namespace
         self.xref |= copy.xref
         self.categories |= copy.categories
+        if len(self.description) < len(copy.description):
+            self.description = copy.description
 
 
 lipid_maps_terms = {}
@@ -395,7 +421,7 @@ def get_terms(term_file, prefix, upper = False, with_relationship = False):
     opener = open if term_file.lower()[-3:] != ".gz" else gzip.open
 
     with opener(term_file, "rt") as obo:
-        term_id, name, relations, synonyms, namespace, is_obsolete, xref = "", "", set(), [], "", False, set()
+        term_id, name, relations, synonyms, namespace, is_obsolete, xref, description = "", "", set(), [], "", False, set(), ""
         for i, line in enumerate(obo):
             line = line.strip()
             if len(line) == 0: continue
@@ -404,13 +430,17 @@ def get_terms(term_file, prefix, upper = False, with_relationship = False):
             if line == "[Term]":
                 if len(term_id) > 0 and len(name) > 0 and not is_obsolete and term_id.startswith(prefix):
                     ontology_terms[term_id] = Term(term_id, name, relations, synonyms, namespace, xref, upper)
-                term_id, name, relations, synonyms, is_obsolete, namespace, xref = "", "", set(), [], False, "", set()
+                    ontology_terms[term_id].description = description
+                term_id, name, relations, synonyms, is_obsolete, namespace, xref, description = "", "", set(), [], False, "", set(), ""
 
             elif line.startswith("id:"):
                 term_id = line[3:].strip(" ")
 
             elif line.startswith("name:"):
                 name = line[5:].strip(" ")
+
+            elif line.startswith("def:"):
+                description = t[1] if len(t := line.split("\"")) > 1 else ""
 
             elif line.startswith("is_a:"):
                 relation = line[5:].split(" ! ")[0].strip(" ").split(" ")[0]
@@ -434,6 +464,7 @@ def get_terms(term_file, prefix, upper = False, with_relationship = False):
 
         if len(term_id) > 0 and len(name) > 0 and not is_obsolete and term_id.startswith(prefix):
             ontology_terms[term_id] = Term(term_id, name, relations, synonyms, namespace, xref, upper)
+            ontology_terms[term_id].description = description
 
     return ontology_terms
 
@@ -609,6 +640,33 @@ def get_lipid_terms():
 
 
 
+# reading uberon terms
+print("reading uberon terms")
+if not os.path.exists(f"Data/uberon_{all_species}.pkl.gz"):
+    uberon_terms = {}
+    uberon_links_organisms = {}
+    for ensembl_file in ensembl_files:
+        if ensembl_file[3] == None: continue
+        uberon_links = uberon_links_organisms.setdefault(ensembl_file[1], {})
+        with gzip.open(ensembl_file[3], "rt") as file:
+            reader = csv.DictReader(file, delimiter = "\t", quotechar = '"')
+            for row in reader:
+                ensembl = row["Gene ID"]
+                uberon_id = row["Anatomical entity ID"]
+                tissue = row["Anatomical entity name"]
+                if uberon_id not in uberon_terms:
+                    uberon_terms[uberon_id] = Term(uberon_id, tissue, _namespace = "Anatomical structures and tissues")
+                uberon_links.setdefault(ensembl, set()).add(uberon_id)
+
+    with gzip.open(f"Data/uberon_{all_species}.pkl.gz", 'wb') as output_stream:
+        pickle.dump([uberon_terms, uberon_links_organisms], output_stream)
+
+else:
+    with gzip.open(f"Data/uberon_{all_species}.pkl.gz") as input_stream:
+        uberon_terms, uberon_links_organisms = pickle.load(input_stream)
+
+
+
 if not os.path.exists("Data/LION.pkl.gz"):
     ontology_terms, chebi_lipid_terms = get_lipid_terms()
     with gzip.open("Data/LION.pkl.gz", 'wb') as output_stream:
@@ -740,7 +798,8 @@ with gzip.open("Data/ChEBI2Reactome_All_Levels.txt.gz", "rt") as infile:
         if chebi_id not in chebi_terms_organisms[organism]: chebi_terms_organisms[organism][chebi_id] = set()
         chebi_terms_organisms[organism][chebi_id].add(reactome_id)
         if reactome_id not in pathway_terms_organisms[organism]:
-            term = Term(reactome_id, reactome_name, _namespace = "Metabolic and signalling pathway")
+            description = pathway_descriptions[reactome_id] if reactome_id in pathway_descriptions else ""
+            term = Term(reactome_id, reactome_name, _namespace = "Metabolic and signalling pathway", _description = description)
             pathway_terms_organisms[organism][reactome_id] = term
             pathway_terms[reactome_id] = term
 
@@ -750,10 +809,10 @@ uniprot_data = {}
 uniprot_terms_organisms = {organism: {} for organism in species.values()}
 uniprot_to_organism = {}
 uniprot_to_ec = {}
-ensembl_terms_organisms = {organism: {} for ens, organism, ens_cds in ensembl_files}
+ensembl_terms_organisms = {organism: {} for ens, organism, ens_cds, _ in ensembl_files}
 ensembl_terms = {}
 gene_terms = {}
-gene_term_organisms = {organism: {} for _, organism, _ in ensembl_files}
+gene_term_organisms = {organism: {} for _, organism, _, _ in ensembl_files}
 with gzip.open("Data/uniprot.csv.gz", "rt") as infile:
     print("Readin uniprot")
     for i, line in enumerate(infile):
@@ -798,8 +857,10 @@ with gzip.open("Data/uniprot.csv.gz", "rt") as infile:
         if len(tokens) > 11 and len(tokens[11]) > 1: # Keywords
             function_terms.append(tokens[11].lower())
 
+        description = ""
         if len(tokens) > 12 and len(tokens[12]) > 1: # Functions [cc]
-            function_terms.append(tokens[12].lower())
+            description = tokens[12]
+            function_terms.append(description.lower())
 
         categories = set()
         for cat, patterns in PROTEIN_CATEGORY_RULES.items():
@@ -809,7 +870,7 @@ with gzip.open("Data/uniprot.csv.gz", "rt") as infile:
 
         if not categories: categories = {"Unclassified protein"}
 
-        term = Term(uniprot_term, protein_name, _relations = go_terms | gene_ids, _categories = categories)
+        term = Term(uniprot_term, protein_name, _relations = go_terms | gene_ids, _categories = categories, _description = description)
         uniprot_terms_organisms[organisms_id][uniprot] = term
         uniprot_data[uniprot] = term
         uniprot_to_organism[uniprot] = tokens[1]
@@ -862,7 +923,7 @@ with gzip.open("Data/uniprot.csv.gz", "rt") as infile:
 
 
 
-for ensembl_file, organism, ensembl_cds in ensembl_files:
+for ensembl_file, organism, ensembl_cds, _ in ensembl_files:
     ensembl_organism = ensembl_terms_organisms[organism]
     print(f"Readin Ensembl {organism}")
     try:
@@ -987,7 +1048,8 @@ with gzip.open("Data/UniProt2Reactome_All_Levels.txt.gz", "rt") as infile:
         reactome_name = tokens[3]
         uniprot_data[uniprot].relations.add(reactome_id)
         if reactome_id not in pathway_terms_organisms[organism]:
-            term = Term(reactome_id, reactome_name, _namespace = "Metabolic and signalling pathway")
+            description = pathway_descriptions[reactome_id] if reactome_id in pathway_descriptions else ""
+            term = Term(reactome_id, reactome_name, _namespace = "Metabolic and signalling pathway", _description = description)
             pathway_terms_organisms[organism][reactome_id] = term
             pathway_terms[reactome_id] = term
 
@@ -1006,7 +1068,8 @@ with gzip.open("Data/Ensembl2Reactome_All_Levels.txt.gz", "rt") as infile:
         reactome_name = tokens[3]
         ensembl_terms_organisms[organism][ensembl].relations.add(reactome_id)
         if reactome_id not in pathway_terms_organisms[organism]:
-            term = Term(reactome_id, reactome_name, _namespace = "Metabolic and signalling pathway")
+            description = pathway_descriptions[reactome_id] if reactome_id in pathway_descriptions else ""
+            term = Term(reactome_id, reactome_name, _namespace = "Metabolic and signalling pathway", _description = description)
             pathway_terms_organisms[organism][reactome_id] = term
             pathway_terms[reactome_id] = term
 
@@ -1348,16 +1411,25 @@ for tax_name, tax_id in species.items():
         for pathway_id, pathway_term in pathway_terms.items():
             terms.append(pathway_term)
 
+    for _, uberon_term in uberon_terms.items():
+        terms.append(uberon_term)
 
     protein_terms = uniprot_terms_organisms[tax_id]
-    for _, protein_term in protein_terms.items():
-        terms.append(protein_term)
-
-
     if tax_id in ensembl_terms_organisms:
         ensembl_terms = ensembl_terms_organisms[tax_id]
-        for _, ensembl_term in ensembl_terms.items():
+        uberon_links = uberon_links_organisms[tax_id]
+        for ensembl_id, ensembl_term in ensembl_terms.items():
+            #add uberon info
+            if ensembl_id in uberon_links:
+                for relation in ensembl_term.relations:
+                    if not relation.startswith("UNIPROT:"): continue
+                    relation = relation.replace("UNIPROT:", "")
+                    if relation in protein_terms:
+                        protein_terms[relation].relations |= uberon_links[ensembl_id]
             terms.append(ensembl_term)
+
+    for _, protein_term in protein_terms.items():
+        terms.append(protein_term)
 
 
     if tax_id in gene_term_organisms:

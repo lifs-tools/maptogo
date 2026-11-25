@@ -40,9 +40,10 @@ import os
 from enum import Enum
 from statsmodels.stats.multitest import multipletests
 import time
-from math import erfc
+from math import erfc, sqrt
 from scipy.special import erfcinv
 import numpy as np
+from scipy.stats import gamma
 # import warnings
 # warnings.filterwarnings("error", category=RuntimeWarning)
 
@@ -465,7 +466,7 @@ def check_user_input(
 
 
 class OntologyTerm:
-    __slots__ = ("term_id", "term_id_str", "term_type", "name", "domains", "relations", "categories")
+    __slots__ = ("term_id", "term_id_str", "term_type", "name", "domains", "relations", "categories", "description")
     # Type hints for attributes
     term_id: list[str]
     term_id_str: str
@@ -474,6 +475,7 @@ class OntologyTerm:
     relations: list[int]
     domains: set[str]
     categories: list[str]
+    description: str
 
     def __init__(
         self,
@@ -486,6 +488,7 @@ class OntologyTerm:
         _,
         _domains: str,
         _categories: str,
+        _description: str,
     ):
         self.term_type = int_to_term_type[int(_term_type)]
         self.term_id = _term_id.split("|")
@@ -495,6 +498,7 @@ class OntologyTerm:
         self.domains = sum([(1 << domain_dict.setdefault(d, len(domain_dict))) for d in _domains.split("|")]) if _domains else 0
         self.categories = sum([(1 << category_dict.setdefault(c, len(category_dict))) for c in _categories.split("|")]) if _categories else 0
         if self.term_type == TermType.GENERIC_REACTION and self.categories == 0: self.categories = (1 << category_dict.setdefault("Unclassified reaction", len(category_dict)))
+        self.description = _description
 
 
 class OntologyResult:
@@ -504,21 +508,22 @@ class OntologyResult:
         _pvalue,
         _source_terms,
         _fisher,
+        _weights = None,
     ):
         if _fisher == None: _fisher = [0, 0, 0, 0]
 
         if type(_pvalue) == list:
+            p1, p2 = _pvalue
+            w1, w2 = _weights
             self.pvalue_up_down = list(_pvalue)
-            if (
-                0 < (p1 := _pvalue[0]) < 1
-                and 0 < (p2 := _pvalue[1]) < 1
-                and 0 < (w1 := _fisher[0][0] + _fisher[0][2])
-                and 0 < (w2 := _fisher[1][0] + _fisher[1][2])
-            ):
-                #Stouffer's method (weighted)
-                self.pvalue = 0.5 * erfc((w1*erfcinv(2*p1) + w2*erfcinv(2*p2)) / (w1**2 + w2**2)**0.5)
+            if 0 < p1 < 1 and 0 < p2 < 1 and w1 > 0 and w2 > 0:
+                self.pvalue = 0.5 * erfc((w1 * erfcinv(2 * p1) + w2 * erfcinv(2 * p2)) / (w1**2 + w2**2) ** 0.5)
+            elif p1 == 1.0 and p2 < 1.0:
+                self.pvalue = p2
+            elif p2 == 1.0 and p1 < 1.0:
+                self.pvalue = p1
             else:
-                self.pvalue = _pvalue[0] if _pvalue[0] > 0 else _pvalue[1]
+                self.pvalue = min(p1, p2)
 
             if (min_f_up := min(_fisher[0])) < 0:
                 logger.error(f"ERROR: {self.term.name} / {self.term.term_id_str} / {_fisher[0]}")
@@ -571,6 +576,12 @@ class EnrichmentOntology:
         try:
             with zstd.open(file_name, mode="rt", encoding="utf-8", newline = "") as f:
                 term_list = [(OntologyTerm(category_dict, domain_dict, *(row := line.strip("\n").split("\t"))), row[4]) for line in f]
+                # term_list = []
+                # for i, line in enumerate(f):
+                #     try:
+                #         term_list.append((OntologyTerm(category_dict, domain_dict, *(row := line.strip("\n").split("\t"))), row[4]))
+                #     except Exception as e:
+                #         print(i, e)
 
             for term, synonyms in term_list:
                 term.relations = [term_list[p][0] for p in term.relations]
@@ -649,6 +660,7 @@ class EnrichmentOntology:
         metabolite_set = set(),
         transcript_set = {},
         use_bounded_fatty_acyls = False,
+        context_selected_entities = [],
     ):
         all_parent_nodes = {}
         all_paths = []
@@ -782,27 +794,20 @@ class EnrichmentOntology:
             if start_term in aggregated_paths: continue
             aggregated_paths[start_term] = [start_term_counter[start_term], parent_nodes if len(start_term_counter[start_term]) == 1 else {}]
 
-        # define a recursive knowlegde graph traversal function
-        helena = {"UNIPROT:P12882", "UNIPROT:P21817", "UNIPROT:O14983", "UNIPROT:P11217", "UNIPROT:Q92523"}
-        cristina = {"UNIPROT:P97819", "UNIPROT:P47713", "UNIPROT:Q3TFD2", "UNIPROT:Q8K1N1", "UNIPROT:Q91V01"}
-
+        # traverse knowlegde graph in breadth-first-search fassion
         from collections import deque
-        search_terms = {} #defaultdict(dict)
+        search_terms = {}
         def knowlegde_graph_traversal(start_term, search_terms, parent_nodes, molecule_input_names, start_weight = 1):
             queue = deque()
-            #if len(cristina & set(start_term.term_id)) > 0: start_weight += 1
             queue.append((start_term, start_weight))
             while len(queue) > 0:
                 term, weight = queue.popleft()
                 if term.domains:
                     s = search_terms.setdefault(term, {})
                     s[molecule_input_names] = max(weight, s.setdefault(molecule_input_names, 0))
-                    #.append((molecule_input_names, weight))
                 for relation_term in term.relations:
                     new_weight = weight
                     if term.term_id_str.find("R-") > -1: new_weight *= 0.5
-                    if len(cristina & set(term.term_id)) > 0:
-                        new_weight += 0.5
 
                     if relation_term in parent_nodes:
                         if relation_term.domains:
@@ -811,7 +816,6 @@ class EnrichmentOntology:
                         continue
                     parent_nodes[relation_term] = term
                     queue.append((relation_term, new_weight))
-                    #knowlegde_graph_traversal(relation_term, search_terms, parent_nodes, molecule_input_names, new_weight)
 
         # run the knowlegde graph traversal function with the start terms
         for start_term, (molecule_input_names, parent_nodes) in aggregated_paths.items():
@@ -822,24 +826,86 @@ class EnrichmentOntology:
             # do this weird stunt so that all entries in parent_nodes are preserved
             parent_nodes |= dict(aggregated_paths[start_term][1]) | parent_nodes
 
+        # compute context boost
+        context_molecule_boost = {}
+        for molecule_input_name, start_term, parent_nodes in all_paths:
+            context_count = 0
+            for context_selected_entity in context_selected_entities:
+                if "value" not in context_selected_entity: continue
+                context_term_id = context_selected_entity["value"]
+                if context_term_id not in self.ontology_terms: continue
+                context_count += self.ontology_terms[context_term_id] in parent_nodes
+            if context_count > 0: context_molecule_boost[molecule_input_name] = context_count
+
+        # prepare search terms data structure for correct weight output
         search_term_results = {}
+        len_context_selected_entities = len(context_selected_entities)
         for term, term_molecules in search_terms.items():
             weights = {}
             for molecules, weight in term_molecules.items():
                 for molecule in molecules:
-                    if molecule == "TG 42:0" and "R-HSA-75109" in term.term_id: print(molecule, weight)
-                    weights[molecule] = max(weight, weights.setdefault(molecule, 0))
+                    #w = weight * ((1 + 0.5 * (context_molecule_boost[molecule]**2 if molecule in context_molecule_boost else 0) / len_context_selected_entities) if len_context_selected_entities > 0 else 1)
+                    w = weight * (sqrt(context_molecule_boost[molecule]) if molecule in context_molecule_boost else 1)
+                    weights[molecule] = max(w, weights.setdefault(molecule, 0))
             search_term_results[term] = weights
 
         return search_term_results, all_parent_nodes
-
-        return {term: set(aa for a, b in term_molecules for aa in a) for term, term_molecules in search_terms.items()}, all_parent_nodes
 
 
 
     def get_domains(self, domain_bit_field):
         return [self.domains[d] for d in range(domain_bit_field.bit_length()) if ((domain_bit_field >> d) & 1)]
 
+
+    def gamma_pvalue(s_obs, alpha, theta, term_regulation = "greater"):
+        """
+        Berechnet p = 1 - F_Gamma(s_obs; alpha, theta)
+        mit Shape-Parameter alpha > 0 und Scale-Parameter theta > 0.
+        """
+        if alpha <= 0 or theta <= 0:
+            raise ValueError("alpha and theta must be positive")
+        s_obs = max(0, s_obs)
+
+        match term_regulation:
+            case "greater":
+                return float(gamma.sf(s_obs, a=alpha, scale=theta))
+            case "less":
+                return float(gamma.cdf(s_obs, a=alpha, scale=theta))
+            case "two-sided":
+                p_right = float(gamma.sf(s_obs, a=alpha, scale=theta))
+                p_left = float(gamma.cdf(s_obs, a=alpha, scale=theta))
+                return min(1.0, 2.0 * min(p_left, p_right))
+            case _:
+                raise ValueError(f"Unsupported term_regulation: {term_regulation}")
+
+
+    ## code adapted from 10.1093/bioinformatics/btaf422
+    ## sampling without replacement with finite population correction
+    def compute_pvalue(N, targets, term_molecules, term_regulation = "greater"):
+        k = len(targets)
+        if k == 0: return 1.0, 0.0
+        S = set(term_molecules.keys()) # associated
+        t = {tar.replace("UNIPROT:", "") for tar in targets}
+        S_obs = sum(term_molecules[molecule] for molecule in (t & term_molecules.keys()))
+        v_all = np.array(list(term_molecules.values()) + [0] * (N - len(term_molecules)))
+        v_s = np.asarray(tuple(term_molecules.values()), dtype=np.float64)
+        m = v_s.size
+        if N < 2 or m > N:
+            raise ValueError("Invalid n_universe or |S| > N")
+        if m == 0:
+            bg_mean, bg_var = 0.0, 0.0
+        else:
+            v_bar = float(v_s.sum() / N)
+            ss = float(np.sum((v_s - v_bar) ** 2) + (N - m) * (v_bar ** 2))
+            bg_mean, bg_var = v_bar, ss / (N - 1)
+
+        #hits_mean, hits_var = k * bg_mean, k * bg_var * (1 - (k - 1) / (N - 1))
+        hits_mean, hits_var = k * bg_mean, k * bg_var * (1 - k / N)
+        if hits_mean <= 0 or hits_var <= 0: return None, None
+        alpha = hits_mean**2 / hits_var
+        theta = hits_var / hits_mean
+        if alpha <= 0 or theta <= 0 or np.isnan(alpha) or np.isnan(theta): return None, None
+        return EnrichmentOntology.gamma_pvalue(S_obs, alpha, theta, term_regulation), S_obs
 
 
     def enrichment_analysis_separate_updown(self, separate_updown_switch, search_terms, background_molecules, target_molecules, enrichment_domains, term_regulation = "greater", multiple_test_correction = "no"):
@@ -895,31 +961,37 @@ class EnrichmentOntology:
             logger.error("C++ implementation of fisher exact test failed.")
             for i, (term, term_molecules) in enumerate(search_terms.items()):
                 if not (term.domains & enrichment_domains): continue
-                target_number_up = len(term_molecules & targets_up)
-                target_number_down = len(term_molecules & targets_down)
-                a_up, b_up, c_up, d_up = (
-                    target_number_up,
-                    len(term_molecules) - target_number_up,
-                    len_target_set_up - target_number_up,
-                    num_background - len(term_molecules) - len_target_set_up + target_number_up,
-                )
-                a_down, b_down, c_down, d_down = (
-                    target_number_down,
-                    len(term_molecules) - target_number_down,
-                    len_target_set_down - target_number_down,
-                    num_background - len(term_molecules) - len_target_set_down + target_number_down,
-                )
-                p_hyp_up = stats.fisher_exact([[a_up, b_up], [c_up, d_up]], alternative = term_regulation)[1]
-                p_hyp_down = stats.fisher_exact([[a_down, b_down], [c_down, d_down]], alternative = term_regulation)[1]
-                if p_hyp_up == 0 and p_hyp_down == 0: continue
+
+                p_hyp_up, w_up = EnrichmentOntology.compute_pvalue(num_background, targets_up, term_molecules, term_regulation)
+                p_hyp_down, w_down = EnrichmentOntology.compute_pvalue(num_background, targets_down, term_molecules, term_regulation)
+
+
+                # target_number_up = len(term_molecules & targets_up)
+                # target_number_down = len(term_molecules & targets_down)
+                # a_up, b_up, c_up, d_up = (
+                #     target_number_up,
+                #     len(term_molecules) - target_number_up,
+                #     len_target_set_up - target_number_up,
+                #     num_background - len(term_molecules) - len_target_set_up + target_number_up,
+                # )
+                # a_down, b_down, c_down, d_down = (
+                #     target_number_down,
+                #     len(term_molecules) - target_number_down,
+                #     len_target_set_down - target_number_down,
+                #     num_background - len(term_molecules) - len_target_set_down + target_number_down,
+                # )
+                # p_hyp_up = stats.fisher_exact([[a_up, b_up], [c_up, d_up]], alternative = term_regulation)[1]
+                # p_hyp_down = stats.fisher_exact([[a_down, b_down], [c_down, d_down]], alternative = term_regulation)[1]
+                if p_hyp_up in {0, np.nan, None} or p_hyp_down in {0, np.nan, None}: continue
                 result_list[i] = OntologyResult(
                     term,
                     [p_hyp_up, p_hyp_down],
                     term_molecules,
                     [
-                        [a_up, b_up, c_up, d_up],
-                        [a_down, b_down, c_down, d_down],
+                        [1, 2, 3, 4],
+                        [5, 6, 7, 8],
                     ],
+                    [w_up, w_down],
                 )
         results = [result for result in result_list if result != None]
 
@@ -988,48 +1060,12 @@ class EnrichmentOntology:
 
         except Exception as e:
 
-            from scipy.stats import gamma
-            def gamma_pvalue(s_obs: float, alpha: float, theta: float) -> float:
-                """
-                Berechnet p = 1 - F_Gamma(s_obs; alpha, theta)
-                mit Shape-Parameter alpha > 0 und Scale-Parameter theta > 0.
-                """
-                if alpha <= 0 or theta <= 0:
-                    raise ValueError("alpha and theta must be positive")
-                if s_obs <= 0:
-                    return 1.0
-                return float(gamma.sf(s_obs, a=alpha, scale=theta))
-
             logger.error("".join(traceback.format_tb(e.__traceback__)))
             logger.error("C++ implementation of fisher exact test failed.")
             for i, (term, term_molecules) in enumerate(search_terms.items()):
                 if not (term.domains & enrichment_domains): continue
-
-                N = num_background
-                H = targets # regulated
-                k = len(H)
-                S = set(term_molecules.keys()) # associated
-                t = {tar.replace("UNIPROT:", "") for tar in targets}
-                S_obs = sum(term_molecules[molecule] for molecule in (t & term_molecules.keys()))
-                v_all = np.array(list(term_molecules.values()) + [0] * (N - len(term_molecules)))
-
-                v_s = np.asarray(tuple(term_molecules.values()), dtype=np.float64)
-                m = v_s.size
-                if N < 2 or m > N:
-                    raise ValueError("Invalid n_universe or |S| > N")
-                if m == 0:
-                    bg_mean, bg_var = 0.0, 0.0
-                else:
-                    v_bar = float(v_s.sum() / N)
-                    ss = float(np.sum((v_s - v_bar) ** 2) + (N - m) * (v_bar ** 2))
-                    bg_mean, bg_var = v_bar, ss / (N - 1)
-
-                hits_mean, hits_var = k * bg_mean, k * bg_var * (1 - (k - 1) / (N - 1))
-                alpha = hits_mean**2 / hits_var
-                theta = hits_var / hits_mean
-                if alpha <= 0 or theta <= 0 or np.isnan(alpha) or np.isnan(theta): continue
-                p_hyp = gamma_pvalue(S_obs, alpha, theta)
-                if p_hyp in {0, np.nan}: continue
+                p_hyp, _ = EnrichmentOntology.compute_pvalue(num_background, targets, term_molecules, term_regulation)
+                if p_hyp in {0, np.nan, None}: continue
                 result_list[i] = OntologyResult(
                     term,
                     p_hyp,

@@ -39,6 +39,8 @@ logging.getLogger("flask_swagger_ui").setLevel(logging.ERROR)
 logging.getLogger("swagger_ui").setLevel(logging.ERROR)
 
 DEFAULT_VERSION_NUMBER = "1.0.0"
+CONTEXT_PAGE_SIZE = 25
+CONTEXT_MAX_RESULTS = 500
 
 import dash
 from dash import Dash, dcc, html, Input, Output, State, callback, exceptions, no_update, MATCH, ALL, callback_context, clientside_callback, dash_table, ctx
@@ -81,6 +83,16 @@ INIT_ORGANISM = "NCBITaxon:10090"
 APPLICATION_SHORT_TITLE = "MAPtoGO"
 APPLICATION_TITLE = f"{APPLICATION_SHORT_TITLE} - Multiomics Analysis Platform towards Gene Ontology"
 TEXTFIELD_HEIGHT = "350px"
+
+DROPDOWN_BASE_STYLE = {
+    "position": "fixed",
+    "zIndex": 9999,
+    "maxHeight": "260px",
+    "overflowY": "auto",
+    "width": "35vw",
+    "minWidth": "35vw",
+    "maxWidth": "35vw",
+}
 
 if os.path.exists(f"{current_path}/maptogo.ini"):
     ini_config = configparser.ConfigParser()
@@ -203,16 +215,24 @@ except Exception as e:
     logger.warning("No config file found, using defaults")
     organisms = {
         'Mus musculus': 'NCBITaxon:10090',
-        'Homo sapiens': 'NCBITaxon:9606',
+        #'Homo sapiens': "NCBITaxon:9606",
         # 'Bacillus cereus': "NCBITaxon:405534",
-        # 'Saccharomyces cerevisiae': 'NCBITaxon:4932',
-        # 'Escherichia coli': 'NCBITaxon:562',
-        # 'Drosophila melanogaster': 'NCBITaxon:7227',
-        # 'Rattus norvegicus': 'NCBITaxon:10116',
-        # 'Bos taurus': 'NCBITaxon:9913',
-        # 'Caenorhabditis elegans': 'NCBITaxon:6239',
-        # 'Pseudomonas aeruginosa': 'NCBITaxon:287',
-        # 'Arabidopsis thaliana': 'NCBITaxon:3702',
+        # 'Saccharomyces cerevisiae': "NCBITaxon:4932",
+        # 'Escherichia coli': "NCBITaxon:562",
+        # 'Drosophila melanogaster': "NCBITaxon:7227",
+        # 'Rattus norvegicus': "NCBITaxon:10116",
+        # 'Bos taurus': "NCBITaxon:9913",
+        # 'Caenorhabditis elegans': "NCBITaxon:6239",
+        # 'Pseudomonas aeruginosa': "NCBITaxon:287",
+        # 'Arabidopsis thaliana': "NCBITaxon:3702",
+        # 'Oryza sativa': "NCBITaxon:4530",
+        # 'Danio rerio': "NCBITaxon:7955",
+        # 'Bacillus subtilis': "NCBITaxon:1423",
+        # 'Schizosaccharomyces pombe': "NCBITaxon:4896",
+        # 'Gallus gallus': "NCBITaxon:9031",
+        # 'Sus scrofa': "NCBITaxon:9823",
+        # 'Mycobacterium tuberculosis': "NCBITaxon:83332",
+        # 'Candida albicans': "NCBITaxon:237561",
     }
 
 
@@ -237,6 +257,8 @@ LIBRARY_TO_DOMAINS = {
     "DOID": {"Disease"},
     "MONDO": {"Disease"},
     "HP": {"Phenotype"},
+    "UBERON": {"Anatomical structures and tissues"},
+    "CL": {"Anatomical structures and tissues"},
 }
 
 
@@ -359,6 +381,12 @@ def get_term_link(term_id):
     elif term_id.startswith("HP:"):
         return f"https://hpo.jax.org/browse/term/{term_id}"
 
+    elif term_id.startswith("UBERON:"):
+        return f"https://purl.obolibrary.org/obo/{term_id.replace(":", "_")}"
+
+    elif term_id.startswith("CL:"):
+        return f"https://purl.obolibrary.org/obo/{term_id.replace(":", "_")}"
+
     elif term_id.startswith("NCBI:"):
         return f"https://www.ncbi.nlm.nih.gov/gene/{term_id.split(':')[1]}"
 
@@ -372,6 +400,8 @@ def get_term_link(term_id):
         return f"https://www.lipidmaps.org/databases/lmsd/{term_id}"
 
     return ""
+
+
 
 def analytics(action):
     def send_action(recorded_action):
@@ -718,11 +748,54 @@ def submit():
     return jsonify({"status": "ok", "uid": session_id})
 
 
+import os
+from dash import Dash
+class IgnoredFoldersDash(Dash):
+  """Custom Dash subclass that allows excluding specific folders
+
+  from triggering automatic Python code reloads in debug mode.
+  """
+
+  def __init__(self, *args, ignored_folders=None, **kwargs):
+    super().__init__(*args, **kwargs)
+    self.ignored_folders = ignored_folders or []
+
+  def _inject_exclusions(self, kwargs):
+    # Only modify kwargs if reloading is active / debug is True
+    if self.ignored_folders:
+      exclude_patterns = list(kwargs.get("exclude_patterns", []))
+
+      for folder in self.ignored_folders:
+        abs_folder = os.path.abspath(folder)
+        # Add absolute and relative wildcard patterns to match
+        # the folder and all nested subfolders/files recursively
+        exclude_patterns.extend([
+            os.path.join(abs_folder, "*"),
+            os.path.join(abs_folder, "**", "*"),
+            f"*/{folder}/*",
+            f"*/{folder}/**/*",
+        ])
+
+      kwargs["exclude_patterns"] = exclude_patterns
+    return kwargs
+
+  def run(self, *args, **kwargs):
+    kwargs = self._inject_exclusions(kwargs)
+    return super().run(*args, **kwargs)
+
+  def run_server(self, *args, **kwargs):
+    # Backwards compatibility wrapper for older run_server syntax
+    kwargs = self._inject_exclusions(kwargs)
+    return super().run_server(*args, **kwargs)
+
+
+
 
 # Create the Dash app
-app = Dash("app", update_title = None, server = server)
-# Shared between replicas via MAPTOGO_SECRET_KEY(_FILE), random in standalone mode
-app.secret_key = load_secret_key()
+#app = Dash("app", update_title = None, server = server)
+app = IgnoredFoldersDash("app", ignored_folders=["examples", "Data"], update_title = None, server = server)
+#app.secret_key = load_secret_key()
+app.secret_key = "".join(chr(c) for c in np.random.randint(33, 127, 100))
 server.secret_key = app.secret_key
 app.title = APPLICATION_SHORT_TITLE
 
@@ -775,15 +848,43 @@ logger.info(f"Deploying swagger-ui at {app.get_relative_path('/api/docs')}, sett
 gc.disable()
 
 enrichment_ontologies = {}
-
+ENTITIES = {}
+registered_entities = set()
+possible_domains = {}
 for tax_name, tax_id in organisms.items():
     tax_id_number = tax_id.replace("NCBITaxon:", "")
     file_name = f"{current_path}/Data/ontology_{tax_id_number}.zst"
-#    file_name = f"{current_path}/../maptogo-data/ontology_{tax_id_number}.zst"
     logger.info(f"Loading {tax_name} ({os.path.getsize(file_name)} bytes)")
-    enrichment_ontologies[tax_id] = EnrichmentOntology(file_name, tax_name)
+    enrichment_ontology = EnrichmentOntology(file_name, tax_name)
+    enrichment_ontologies[tax_id] = enrichment_ontology
+    for domain in enrichment_ontology.domains:
+        if domain not in possible_domains: possible_domains[domain] = len(possible_domains)
+    for term_id, term in enrichment_ontology.ontology_terms.items():
+        if (
+            term_id in registered_entities
+            or term in registered_entities
+            or term.domains == 0
+        ): continue
+        registered_entities |= set(term.term_id)
+        registered_entities.add(term)
+        ENTITIES[term_id] = (
+            term.name,
+            set(possible_domains[domain] for domain in enrichment_ontology.get_domains(term.domains)),
+        )
+
 gc.enable()
-gc.collect()
+gc.freeze()
+
+ENTITIES = sorted([(k, *v) for k, v in ENTITIES.items()], key = lambda x: x[1].lower())
+ENTITIES_LOWER = [(eid, name, eid.lower(), name.lower(), domains) for eid, name, domains in ENTITIES]
+ENTITIES_LOOKUP_JSON = json.dumps(
+    {
+        eid: {"value": eid, "name": name}
+        for eid, name, domains in ENTITIES
+    }
+)
+
+
 
 
 def get_aggrid_modal(name, molecule):
@@ -2158,163 +2259,279 @@ def layout():
                     variant = "outline", # or "outline" or "pills"
                     value = "lipid_tab"
                 ),
-                dmc.Title(
-                    "Analysis parameters",
-                    order = 5,
-                    style = {"marginTop": "0px"},
-                ),
-                html.Div(
+                dmc.Tabs(
                     [
-                        dmc.SimpleGrid(
-                            cols = 2,
-                            children = [
-                                dmc.Select(
-                                    id = "select_organism",
-                                    data = [
-                                        {"value": organisms[key], "label": key} for key in sorted(organisms.keys())
-                                    ],
-                                    value = INIT_ORGANISM,
-                                    label = "Select organism:",
+                        dmc.TabsList(
+                            [
+                                dmc.Tab(
+                                    "Analysis parameters",
+                                    value = "parameters_tab_analysis",
+                                    id = "parameters_tab_analysis_tab",
                                 ),
-                                dmc.MultiSelect(
-                                    id = "select_domains",
-                                    data = sorted(enrichment_ontologies[INIT_ORGANISM].domains),
-                                    value = ["Biological process"],
-                                    label = "Select domain(s):",
-                                ),
-                                dmc.Select(
-                                    id = "select_test_method",
-                                    label = "Select method for p-value correction:",
-                                    data = correction_list,
-                                    value = "fdr_bh",
-                                ),
-                                html.Div([
-                                    dmc.Group([
-                                        dmc.Text(
-                                            "Term representation:",
-                                            fw = 500,
-                                            size = 14,
-                                            color = "rgb(33, 37, 41)",
-                                        ),
-                                        dmc.HoverCard(
-                                            withArrow = True,
-                                            width = 400,
-                                            zIndex = 1000,
-                                            shadow = "md",
-                                            children = [
-                                                dmc.HoverCardTarget(
-                                                    DashIconify(
-                                                        icon="material-symbols:live-help",
-                                                        style={
-                                                            "position": "relative",
-                                                            "height": "100%",
-                                                            "top": "-8px",
-                                                            "left": "-10px",
-                                                        },
-                                                    )
-                                                ),
-                                                dmc.HoverCardDropdown(
-                                                    dmc.Text("Over-representation: more biomolecules are regulated within a term, suggesting term is enriched. Under-representation: less biomolecules are regulated within a term, suggesting term is stable within experimental study."),
-                                                )
-                                            ],
-                                        ),
-                                    ]),
-                                    dmc.Select(
-                                        id = "select_term_representation",
-                                        data = term_representation,
-                                        value = "greater",
-                                    ),
-                                ]),
-                                html.Div(
-                                    dmc.Select(
-                                        id = "select_molecule_handling",
-                                        data = molecule_handling,
-                                        value = MOLECULE_HANDLING_REMOVE,
-                                        label = "Handling of unrecognizable molecules:",
-                                    ),
-                                ),
-                                html.Div(
-                                    dmc.Select(
-                                        id = "select_regulated_molecule_handling",
-                                        data = regulated_molecule_handling,
-                                        value = MOLECULE_HANDLING_REMOVE,
-                                        label = "Handling of non-background regulated molecules:",
-                                    ),
-                                ),
-                                html.Div([
-                                        dmc.Switch(
-                                            id = "use_bounded_fatty_acyls",
-                                            checked = False,
-                                            label = "Use bounded fatty acyls for analysis, too",
-                                            style = {"paddingBottom": "8px", "paddingRight": "2px"},
-                                        ),
-                                        dmc.HoverCard(
-                                            withArrow = True,
-                                            width = 400,
-                                            zIndex = 1000,
-                                            shadow = "md",
-                                            children = [
-                                                dmc.HoverCardTarget(
-                                                    DashIconify(
-                                                        icon="material-symbols:live-help",
-                                                        style={
-                                                            "position": "relative",
-                                                            "height": "100%",
-                                                            "top": "-8px",
-                                                        },
-                                                    )
-                                                ),
-                                                dmc.HoverCardDropdown(
-                                                    dmc.Text("When activated, bounded fatty chains in lipids such as the 20:4 (AA) in 'PI 18:0/20:4' will be considered for the analysis, too."),
-                                                )
-                                            ],
-                                        ),
-                                    ],
-                                    style = {"height": "100%", "display": "flex", "alignItems": "flex-end", "paddingLeft": "10px"},
+                                dmc.Tab(
+                                    "Context parameters",
+                                    value = "parameters_tab_context",
+                                    id = "parameters_tab_context_tab",
                                 ),
                             ],
+                            grow = True,
                         ),
-
-                        html.Div([
-                            dmc.Group([
-                                dmc.Checkbox(
-                                    label = "Use lipids",
-                                    id = "checkbox_use_lipids",
-                                    checked = False,
-                                ),
-                                dmc.Checkbox(
-                                    label = "Use proteins",
-                                    id = "checkbox_use_proteins",
-                                    checked = False,
-                                ),
-                                dmc.Checkbox(
-                                    label = "Use metabolites",
-                                    id = "checkbox_use_metabolites",
-                                    checked = False,
-                                ),
-                                dmc.Checkbox(
-                                    label = "Use transcripts",
-                                    id = "checkbox_use_transcripts",
-                                    checked = False,
-                                ),
-                            ]),
-                            html.Div([
-                                dmc.Button(
-                                    "Reset",
-                                    id = "button_reset",
-                                    variant = "outline",
-                                    style = {"marginRight": "10px"},
-                                ),
-                                dmc.Button(
-                                    "Run analysis",
-                                    id = "button_run_enrichment",
-
-                                ),
-                            ], style = {"marginLeft": "auto"}),
-                        ], style={"display": "flex", "width": "100%", "marginTop": "20px"}),
+                        dmc.TabsPanel(
+                            html.Div(
+                                [
+                                    dmc.SimpleGrid(
+                                        cols = 2,
+                                        children = [
+                                            dmc.Select(
+                                                id = "select_organism",
+                                                data = [
+                                                    {"value": organisms[key], "label": key} for key in sorted(organisms.keys())
+                                                ],
+                                                value = INIT_ORGANISM,
+                                                label = "Select organism:",
+                                            ),
+                                            dmc.MultiSelect(
+                                                id = "select_domains",
+                                                data = sorted(enrichment_ontologies[INIT_ORGANISM].domains),
+                                                value = ["Biological process"],
+                                                label = "Select domain(s):",
+                                            ),
+                                            dmc.Select(
+                                                id = "select_test_method",
+                                                label = "Select method for p-value correction:",
+                                                data = correction_list,
+                                                value = "fdr_bh",
+                                            ),
+                                            html.Div([
+                                                dmc.Group([
+                                                    dmc.Text(
+                                                        "Term representation:",
+                                                        fw = 500,
+                                                        size = 14,
+                                                        color = "rgb(33, 37, 41)",
+                                                    ),
+                                                    dmc.HoverCard(
+                                                        withArrow = True,
+                                                        width = 400,
+                                                        zIndex = 1000,
+                                                        shadow = "md",
+                                                        children = [
+                                                            dmc.HoverCardTarget(
+                                                                DashIconify(
+                                                                    icon="material-symbols:live-help",
+                                                                    style={
+                                                                        "position": "relative",
+                                                                        "height": "100%",
+                                                                        "top": "-8px",
+                                                                        "left": "-10px",
+                                                                    },
+                                                                )
+                                                            ),
+                                                            dmc.HoverCardDropdown(
+                                                                dmc.Text("Over-representation: more biomolecules are regulated within a term, suggesting term is enriched. Under-representation: less biomolecules are regulated within a term, suggesting term is stable within experimental study."),
+                                                            )
+                                                        ],
+                                                    ),
+                                                ]),
+                                                dmc.Select(
+                                                    id = "select_term_representation",
+                                                    data = term_representation,
+                                                    value = "greater",
+                                                ),
+                                            ]),
+                                            html.Div(
+                                                dmc.Select(
+                                                    id = "select_molecule_handling",
+                                                    data = molecule_handling,
+                                                    value = MOLECULE_HANDLING_REMOVE,
+                                                    label = "Handling of unrecognizable molecules:",
+                                                ),
+                                            ),
+                                            html.Div(
+                                                dmc.Select(
+                                                    id = "select_regulated_molecule_handling",
+                                                    data = regulated_molecule_handling,
+                                                    value = MOLECULE_HANDLING_REMOVE,
+                                                    label = "Handling of non-background regulated molecules:",
+                                                ),
+                                            ),
+                                            html.Div([
+                                                    dmc.Switch(
+                                                        id = "use_bounded_fatty_acyls",
+                                                        checked = False,
+                                                        label = "Use bounded fatty acyls for analysis, too",
+                                                        style = {"paddingBottom": "8px", "paddingRight": "2px"},
+                                                    ),
+                                                    dmc.HoverCard(
+                                                        withArrow = True,
+                                                        width = 400,
+                                                        zIndex = 1000,
+                                                        shadow = "md",
+                                                        children = [
+                                                            dmc.HoverCardTarget(
+                                                                DashIconify(
+                                                                    icon="material-symbols:live-help",
+                                                                    style={
+                                                                        "position": "relative",
+                                                                        "height": "100%",
+                                                                        "top": "-8px",
+                                                                    },
+                                                                )
+                                                            ),
+                                                            dmc.HoverCardDropdown(
+                                                                dmc.Text("When activated, bounded fatty chains in lipids such as the 20:4 (AA) in 'PI 18:0/20:4' will be considered for the analysis, too."),
+                                                            )
+                                                        ],
+                                                    ),
+                                                ],
+                                                #style = {"height": "100%", "display": "flex", "alignItems": "flex-end", "paddingLeft": "10px"},
+                                                style = {"height": "100%", "display": "none", "alignItems": "flex-end", "paddingLeft": "10px"},
+                                            ),
+                                        ],
+                                    ),
+                                    dmc.Group([
+                                        dmc.Checkbox(
+                                            label = "Use lipids",
+                                            id = "checkbox_use_lipids",
+                                            checked = False,
+                                        ),
+                                        dmc.Checkbox(
+                                            label = "Use proteins",
+                                            id = "checkbox_use_proteins",
+                                            checked = False,
+                                        ),
+                                        dmc.Checkbox(
+                                            label = "Use metabolites",
+                                            id = "checkbox_use_metabolites",
+                                            checked = False,
+                                        ),
+                                        dmc.Checkbox(
+                                            label = "Use transcripts",
+                                            id = "checkbox_use_transcripts",
+                                            checked = False,
+                                        ),
+                                    ], style = {"marginTop": "10px"}),
+                                ],
+                                style = {
+                                    "borderLeft": "1px solid #dddddd",
+                                    "borderRight": "1px solid #dddddd",
+                                    "borderBottom": "1px solid #dddddd",
+                                    "radius": "10px",
+                                    "padding": "10px",
+                                },
+                            ),
+                            value = "parameters_tab_analysis",
+                        ),
+                        dmc.TabsPanel(
+                            html.Div(
+                                style={
+                                    "maxWidth": "100%",
+                                    "minHeight": "230px",
+                                    "padding": "16px",
+                                    "borderLeft": "1px solid #dddddd",
+                                    "borderRight": "1px solid #dddddd",
+                                    "borderBottom": "1px solid #dddddd",
+                                    "radius": "10px",
+                                    "display": "flex",
+                                    "flexDirection": "column",
+                                },
+                                children=[
+                                    dcc.Store(id="context_selected_entities_store", data=[]),
+                                    dcc.Store(id="context_dropdown_open_store", data=False),
+                                    dcc.Store(id="context_result_limit_store", data=CONTEXT_PAGE_SIZE),
+                                    dcc.Store(id="context_has_more_store", data=False),
+                                    dmc.SimpleGrid([
+                                        html.Div([
+                                            dmc.Text("Search a term:"),
+                                            html.Div(
+                                                id="context_entity_selector_wrapper",
+                                                children=[
+                                                    dmc.TextInput(
+                                                        id="context_entity_search_input",
+                                                        placeholder="Type term to search ...",
+                                                        value="",
+                                                        debounce=0,
+                                                    ),
+                                                    dmc.Paper(
+                                                        id="context_entity_results_dropdown",
+                                                        withBorder=True,
+                                                        shadow="md",
+                                                        p="xs",
+                                                        mt=4,
+                                                        style={**DROPDOWN_BASE_STYLE, "display": "none"},
+                                                    ),
+                                                    html.Div([
+                                                        dmc.Checkbox(
+                                                            label=context_domain,
+                                                            id={"type": "context_domain", "index": context_domain},
+                                                            checked=True,
+                                                            style={"marginTop": "4px", "marginBottom": "4px"}
+                                                        ) for context_domain in sorted(possible_domains)
+                                                    ], style={"marginTop": "10px"}),
+                                                ],
+                                            ),
+                                        ], style={
+                                            "borderRight": "1px solid #dddddd",
+                                            "height": "100%",
+                                            "paddingRight": "10px",
+                                            }
+                                        ),
+                                        html.Div([
+                                            dmc.Text("Selected terms:"),
+                                            html.Div(
+                                                id="context_selected_entities_badges",
+                                                style={"marginBottom": "8px"}
+                                            ),
+                                        ], style={"paddingLeft": "10px"}),
+                                        ],
+                                        cols=2,
+                                        verticalSpacing="0px",
+                                        style={"flex": 1},
+                                    ),
+                                ],
+                            ),
+                            value = "parameters_tab_context",
+                        ),
                     ],
-                    style = {"border": "1px solid #dddddd", "radius": "10px", "padding": "10px"},
+                    id = "parameters_tab",
+                    color = "blue", # default is blue
+                    orientation = "horizontal", # or "vertical"
+                    variant = "outline", # or "outline" or "pills"
+                    value = "parameters_tab_analysis",
+                    style = {"marginTop": "10px"},
                 ),
+
+
+
+                # dmc.Title(
+                #     "Analysis parameters",
+                #     order = 5,
+                #     style = {"marginTop": "0px"},
+                # ),
+
+                dmc.Group(
+                    html.Div([
+                        dmc.Button(
+                            "Reset",
+                            id = "button_reset",
+                            variant = "outline",
+                            style = {"marginRight": "10px"},
+                        ),
+                        dmc.Button(
+                            "Run analysis",
+                            id = "button_run_enrichment",
+                        ),
+                    ]),
+                    position = "right",
+                    style = {
+                        "border": "1px solid #dddddd",
+                        "width": "100%",
+                        "radius": "10px",
+                        "padding": "10px",
+                        "marginTop": "10px",
+                    },
+                ),
+
             ]),
             html.Div([
                 html.Div([
@@ -2835,6 +3052,7 @@ def reset_maptogo(n_clicks):
     State("check_textarea_downregulated_metabolites", "checked"),
     State("check_textarea_upregulated_transcripts", "checked"),
     State("check_textarea_downregulated_transcripts", "checked"),
+    State("context_selected_entities_store", "data"),
     prevent_initial_call = True,
 )
 def run_enrichment(
@@ -2875,6 +3093,7 @@ def run_enrichment(
     check_textarea_downregulated_metabolites,
     check_textarea_upregulated_transcripts,
     check_textarea_downregulated_transcripts,
+    context_selected_entities,
 ):
     histogram_disabled = True
     num_enrichment_terms = "Entries: 0"
@@ -2959,6 +3178,7 @@ def run_enrichment(
             metabolite_set = metabolome,
             transcript_set = transcriptome,
             use_bounded_fatty_acyls = session.use_bounded_fatty_acyls,
+            context_selected_entities = context_selected_entities,
         )
         session.num_background = len(lipidome) + len(proteome) + len(metabolome) + len(transcriptome)
         session.ontology = ontology
@@ -3196,6 +3416,7 @@ def filter_result_table(multiselect_values, multiselect_data, session_id):
     Input("check_textarea_upregulated_transcripts", "checked"),
     Input("check_textarea_downregulated_transcripts", "checked"),
     Input("sessionid", "children"),
+    Input("context_selected_entities_store", "data"),
     prevent_initial_call = True,
 )
 def update_background(
@@ -3237,6 +3458,7 @@ def update_background(
     check_textarea_upregulated_transcripts,
     check_textarea_downregulated_transcripts,
     session_id,
+    context_selected_entities,
 ):
     num_all_lipids = sum(len(line) > 0 for line in all_lipids_list.split("\n"))
     num_regulated_lipids = sum(len(line) > 0 for line in regulated_lipids_list.split("\n"))
@@ -3356,6 +3578,7 @@ def update_background(
     State("graph_enrichment_results", "virtualRowData"),
     State("graph_enrichment_results", "selectedRows"),
     State("sessionid", "children"),
+    State("separate_updown_switch", "checked"),
     prevent_initial_call = True,
 )
 def download_results_table(
@@ -3363,6 +3586,7 @@ def download_results_table(
     graph_enrichment_results,
     selected_rows,
     session_id,
+    separate_updown_switch,
 ):
     if session_id not in sessions:
         return (
@@ -3386,6 +3610,8 @@ def download_results_table(
     if len(graph_enrichment_results) == 0 or len(selected_term_ids) == 0:
         raise exceptions.PreventUpdate
 
+    if separate_updown_switch not in {True, False}: separate_updown_switch = False
+
     for row in graph_enrichment_results:
         term_id = row["termid"]
         if term_id not in selected_term_ids: continue
@@ -3401,12 +3627,20 @@ def download_results_table(
 
     background_lipids = session.background_lipids
     regulated_lipid_set = session.regulated_lipids
+    upregulated_lipid_set = session.upregulated_lipids
+    downregulated_lipid_set = session.downregulated_lipids
     background_proteins = session.background_proteins
     regulated_protein_set = session.regulated_proteins
+    upregulated_protein_set = session.upregulated_proteins
+    downregulated_protein_set = session.downregulated_proteins
     background_metabolites = session.background_metabolites
     regulated_metabolite_set = session.regulated_metabolites
+    upregulated_metabolite_set = session.upregulated_metabolites
+    downregulated_metabolite_set = session.downregulated_metabolites
     background_transcripts = session.background_transcripts
     regulated_transcript_set = session.regulated_transcripts
+    upregulated_transcript_set = session.upregulated_transcripts
+    downregulated_transcript_set = session.downregulated_transcripts
 
     with_lipids = background_lipids != None
     with_proteins = background_proteins != None
@@ -3414,23 +3648,31 @@ def download_results_table(
     with_transcripts = background_transcripts != None
 
     if with_lipids:
-        background_lipids = sorted(list(background_lipids.keys()))
-        regulated_lipids = sorted(list(regulated_lipid_set))
+        background_lipids = sorted(background_lipids.keys())
+        regulated_lipids = sorted(regulated_lipid_set)
+        upregulated_lipids = sorted(upregulated_lipid_set)
+        downregulated_lipids = sorted(downregulated_lipid_set)
         associated_lipids = {}
 
     if with_proteins:
-        background_proteins = sorted(list(background_proteins))
-        regulated_proteins = sorted(list(regulated_protein_set))
+        background_proteins = sorted(background_proteins)
+        regulated_proteins = sorted(regulated_protein_set)
+        upregulated_proteins = sorted(upregulated_protein_set)
+        downregulated_proteins = sorted(downregulated_protein_set)
         associated_proteins = {}
 
     if with_metabolites:
-        background_metabolites = sorted(list(background_metabolites))
-        regulated_metabolites = sorted(list(regulated_metabolite_set))
+        background_metabolites = sorted(background_metabolites)
+        regulated_metabolites = sorted(regulated_metabolite_set)
+        upregulated_metabolites = sorted(upregulated_metabolite_set)
+        downregulated_metabolites = sorted(downregulated_metabolite_set)
         associated_metabolites = {}
 
     if with_transcripts:
-        background_transcripts = sorted(list(background_transcripts))
-        regulated_transcripts = sorted(list(regulated_transcript_set))
+        background_transcripts = sorted(background_transcripts)
+        regulated_transcripts = sorted(regulated_transcript_set)
+        upregulated_transcripts = sorted(upregulated_transcript_set)
+        downregulated_transcripts = sorted(downregulated_transcript_set)
         associated_transcripts = {}
 
     for term_id, term in zip(term_ids, terms):
@@ -3464,28 +3706,42 @@ def download_results_table(
     if with_lipids:
         pd.DataFrame.from_dict(associated_lipids, orient = "index").transpose().to_excel(writer, sheet_name = "Associated lipids", index = False)
         pd.DataFrame({"LipidName": background_lipids}).to_excel(writer, sheet_name = "Background lipids", index = False)
-        pd.DataFrame({"LipidName": regulated_lipids}).to_excel(writer, sheet_name = "Regulated lipids", index = False)
+        if separate_updown_switch:
+            pd.DataFrame({"LipidName": upregulated_lipids}).to_excel(writer, sheet_name = "Up-regulated lipids", index = False)
+            pd.DataFrame({"LipidName": downregulated_lipids}).to_excel(writer, sheet_name = "Down-regulated lipids", index = False)
+        else:
+            pd.DataFrame({"LipidName": regulated_lipids}).to_excel(writer, sheet_name = "Regulated lipids", index = False)
 
     if with_proteins:
         background_proteins = [protein.replace("UNIPROT:", "") for protein in background_proteins]
-        regulated_proteins = [protein.replace("UNIPROT:", "") for protein in regulated_proteins]
         pd.DataFrame.from_dict(associated_proteins, orient = "index").transpose().to_excel(writer, sheet_name = "Associated proteins", index = False)
         pd.DataFrame({"Accession": background_proteins}).to_excel(writer, sheet_name = "Background proteins", index = False)
-        pd.DataFrame({"Accession": regulated_proteins}).to_excel(writer, sheet_name = "Regulated proteins", index = False)
+        if separate_updown_switch:
+            upregulated_proteins = [protein.replace("UNIPROT:", "") for protein in upregulated_proteins]
+            pd.DataFrame({"Accession": upregulated_proteins}).to_excel(writer, sheet_name = "Up-regulated proteins", index = False)
+            downregulated_proteins = [protein.replace("UNIPROT:", "") for protein in downregulated_proteins]
+            pd.DataFrame({"Accession": downregulated_proteins}).to_excel(writer, sheet_name = "Down-regulated proteins", index = False)
+        else:
+            regulated_proteins = [protein.replace("UNIPROT:", "") for protein in regulated_proteins]
+            pd.DataFrame({"Accession": regulated_proteins}).to_excel(writer, sheet_name = "Regulated proteins", index = False)
 
     if with_metabolites:
-        background_metabolites = [metabolite for metabolite in background_metabolites]
-        regulated_metabolites = [metabolite for metabolite in regulated_metabolites]
         pd.DataFrame.from_dict(associated_metabolites, orient = "index").transpose().to_excel(writer, sheet_name = "Associated metabolites", index = False)
         pd.DataFrame({"ChEBI": background_metabolites}).to_excel(writer, sheet_name = "Background metabolites", index = False)
-        pd.DataFrame({"ChEBI": regulated_metabolites}).to_excel(writer, sheet_name = "Regulated metabolites", index = False)
+        if separate_updown_switch:
+            pd.DataFrame({"ChEBI": upregulated_metabolites}).to_excel(writer, sheet_name = "Up-regulated metabolites", index = False)
+            pd.DataFrame({"ChEBI": downregulated_metabolites}).to_excel(writer, sheet_name = "Down-regulated metabolites", index = False)
+        else:
+            pd.DataFrame({"ChEBI": regulated_metabolites}).to_excel(writer, sheet_name = "Regulated metabolites", index = False)
 
     if with_transcripts:
-        background_transcripts = [transcript for transcript in background_transcripts]
-        regulated_transcripts = [transcript for transcript in regulated_transcripts]
         pd.DataFrame.from_dict(associated_transcripts, orient = "index").transpose().to_excel(writer, sheet_name = "Associated transcripts", index = False)
         pd.DataFrame({"Ensembl": background_transcripts}).to_excel(writer, sheet_name = "Background transcripts", index = False)
-        pd.DataFrame({"Ensembl": regulated_transcripts}).to_excel(writer, sheet_name = "Regulated transcripts", index = False)
+        if separate_updown_switch:
+            pd.DataFrame({"Ensembl": upregulated_transcripts}).to_excel(writer, sheet_name = "Up-regulated transcripts", index = False)
+            pd.DataFrame({"Ensembl": downregulated_transcripts}).to_excel(writer, sheet_name = "Down-regulated transcripts", index = False)
+        else:
+            pd.DataFrame({"Ensembl": regulated_transcripts}).to_excel(writer, sheet_name = "Regulated transcripts", index = False)
 
     writer._save()
 
@@ -4658,6 +4914,7 @@ def open_barplot(
         for j in range(i + 1, n):
             j_terms = source_terms[j]
             jaccard_values[j, i] = jaccard_values[i, j] = 1 - len(i_terms & j_terms) / len(i_terms | j_terms)
+            #jaccard_values[j, i] = jaccard_values[i, j] = 1 - len(i_terms & j_terms) / min(len(i_terms), len(j_terms))
 
 
     Z, sort_order = None, None
@@ -6055,3 +6312,348 @@ def separate_updown_switch_changed(
     )
 
 
+def search_entities(query, filter_domains, limit=CONTEXT_PAGE_SIZE):
+    q = (query or "").strip().lower()
+    if len(q) < 3:
+        return [], False
+
+    cap = min(max(int(limit), CONTEXT_PAGE_SIZE), CONTEXT_MAX_RESULTS)
+    prefix_hits = []
+    substring_hits = []
+    hit_limit_reached = False
+    hits = set()
+
+    for eid, name, eid_l, name_l, domains in ENTITIES_LOWER:
+        if eid in hits or filter_domains.isdisjoint(domains): continue
+        if q in {eid_l, name_l}:
+            prefix_hits.append({"value": eid, "name": name})
+            hits.add(q)
+            if len(prefix_hits) > cap:
+                hit_limit_reached = True
+                break
+
+    if not hit_limit_reached:
+        for eid, name, eid_l, name_l, domains in ENTITIES_LOWER:
+            if eid in hits or filter_domains.isdisjoint(domains): continue
+            if eid_l.startswith(q) or name_l.startswith(q):
+                prefix_hits.append({"value": eid, "name": name})
+                hits.add(q)
+                if len(prefix_hits) > cap:
+                    hit_limit_reached = True
+                    break
+
+    if not hit_limit_reached:
+        for eid, name, eid_l, name_l, domains in ENTITIES_LOWER:
+            if eid in hits or filter_domains.isdisjoint(domains): continue
+            if q in eid_l or q in name_l:
+                substring_hits.append({"value": eid, "name": name})
+                hits.add(q)
+                if len(prefix_hits) + len(substring_hits) > cap:
+                    hit_limit_reached = True
+                    break
+
+    combined = (prefix_hits + substring_hits)[:cap]
+    return combined, hit_limit_reached
+
+
+
+# ---------------------------------------------------------------------------
+# 3. Fokus / Klick außerhalb / Fixed Positioning / Dynamic Scroll im Browser
+# ---------------------------------------------------------------------------
+app.clientside_callback(
+    f"""
+    function(query, currentOpen, currentLimit, hasMore, selectedEntities) {{
+        const CONTEXT_PAGE_SIZE = {CONTEXT_PAGE_SIZE};
+        const CONTEXT_MAX_RESULTS = {CONTEXT_MAX_RESULTS};
+
+        window._entitySelectorSelected = Array.isArray(selectedEntities) ? selectedEntities : [];
+
+        const applyPosition = () => {{
+            const input = document.getElementById("context_entity_search_input");
+            const dropdown = document.getElementById("context_entity_results_dropdown");
+            if (!input || !dropdown) return;
+            const rect = input.getBoundingClientRect();
+            dropdown.style.position = "fixed";
+            dropdown.style.top = `${{Math.round(rect.bottom + 4)}}px`;
+            dropdown.style.left = `${{Math.round(rect.left)}}px`;
+            dropdown.style.width = `${{Math.round(rect.width)}}px`;
+            dropdown.style.zIndex = "9999";
+        }};
+
+        const positionDropdown = () => {{
+            applyPosition();
+            requestAnimationFrame(applyPosition);
+        }};
+
+        if (!window._entitySelectorCatalog) {{
+            window._entitySelectorCatalog = {ENTITIES_LOOKUP_JSON};
+        }}
+
+        if (!window._entitySelectorUiAttached) {{
+            window._entitySelectorUiAttached = true;
+            window._entityLastQuery = null;
+
+            document.addEventListener("click", (event) => {{
+                const wrapper = document.getElementById("context_entity_selector_wrapper");
+                const dropdown = document.getElementById("context_entity_results_dropdown");
+                const input = document.getElementById("context_entity_search_input");
+                if (!wrapper) return;
+                const insideWrapper = wrapper.contains(event.target);
+                const insideDropdown = dropdown && dropdown.contains(event.target);
+
+                if (insideDropdown) {{
+                    const candidate = event.target.closest("[data-entity-id]");
+                    if (candidate) {{
+                        const entityId = candidate.getAttribute("data-entity-id");
+                        const entity = window._entitySelectorCatalog[entityId];
+                        const current = Array.isArray(window._entitySelectorSelected)
+                            ? window._entitySelectorSelected
+                            : [];
+                        if (entity && !current.some((item) => item.value === entityId)) {{
+                            const next = current.concat([entity]);
+                            window._entitySelectorSelected = next;
+                            dash_clientside.set_props("context_selected_entities_store", {{ data: next }});
+                        }}
+                    }}
+                    return;
+                }}
+
+                if (!insideWrapper) {{
+                    if (input && typeof input.value === "string") {{
+                        input.setAttribute("data-closed-for-query", input.value);
+                    }}
+                    dash_clientside.set_props("context_dropdown_open_store", {{ data: false }});
+                }}
+            }}, true);
+
+            document.addEventListener("focusin", (event) => {{
+                const wrapper = document.getElementById("context_entity_selector_wrapper");
+                const input = document.getElementById("context_entity_search_input");
+                if (!wrapper || !input) return;
+
+                if (!wrapper.contains(event.target)) {{
+                    return;
+                }}
+
+                const val = (input.value || "").trim();
+                if (val.length >= 2) {{
+                    input.removeAttribute("data-closed-for-query");
+                    positionDropdown();
+                    dash_clientside.set_props("context_dropdown_open_store", {{ data: true }});
+                }}
+            }}, true);
+
+            document.addEventListener("scroll", (event) => {{
+                const dropdown = document.getElementById("context_entity_results_dropdown");
+                if (!dropdown) return;
+
+                if (event.target === dropdown) {{
+                    const nearBottom = dropdown.scrollTop + dropdown.clientHeight >= dropdown.scrollHeight - 36;
+                    if (!nearBottom) return;
+
+                    const curLim = Number(dropdown.getAttribute("data-limit") || CONTEXT_PAGE_SIZE);
+                    const canMore = dropdown.getAttribute("data-has-more") === "1";
+                    if (canMore && curLim < CONTEXT_MAX_RESULTS) {{
+                        const nextLim = Math.min(curLim + CONTEXT_PAGE_SIZE, CONTEXT_MAX_RESULTS);
+                        dropdown.setAttribute("data-limit", String(nextLim));
+                        dash_clientside.set_props("context_result_limit_store", {{ data: nextLim }});
+                    }}
+                    return;
+                }}
+
+                if (dropdown.style.display !== "none") {{
+                    positionDropdown();
+                }}
+            }}, true);
+
+            window.addEventListener("resize", () => {{
+                const dropdown = document.getElementById("context_entity_results_dropdown");
+                if (dropdown && dropdown.style.display !== "none") {{
+                    positionDropdown();
+                }}
+            }});
+        }}
+
+        const input = document.getElementById("context_entity_search_input");
+        const dropdown = document.getElementById("context_entity_results_dropdown");
+        const q = query || "";
+        const trimmed = q.trim();
+
+        let nextLimit = Number(currentLimit || CONTEXT_PAGE_SIZE);
+        if (q !== window._entityLastQuery) {{
+            window._entityLastQuery = q;
+            nextLimit = CONTEXT_PAGE_SIZE;
+            if (input) {{
+                input.removeAttribute("data-closed-for-query");
+            }}
+            if (dropdown) {{
+                dropdown.scrollTop = 0;
+                dropdown.setAttribute("data-limit", String(CONTEXT_PAGE_SIZE));
+            }}
+        }}
+
+        const closedFor = input ? input.getAttribute("data-closed-for-query") : null;
+
+        if (trimmed.length < 2) {{
+            return [false, CONTEXT_PAGE_SIZE];
+        }}
+        if (closedFor !== null && q === closedFor) {{
+            return [false, nextLimit];
+        }}
+        positionDropdown();
+        return [true, nextLimit];
+    }}
+    """,
+    Output("context_dropdown_open_store", "data"),
+    Output("context_result_limit_store", "data"),
+    Input("context_entity_search_input", "value"),
+    State("context_dropdown_open_store", "data"),
+    State("context_result_limit_store", "data"),
+    State("context_has_more_store", "data"),
+    State("context_selected_entities_store", "data"),
+)
+
+
+# ---------------------------------------------------------------------------
+# 4. Trefferliste rendern (ID + Name sichtbar)
+# ---------------------------------------------------------------------------
+@app.callback(
+    Output("context_entity_results_dropdown", "children"),
+    Output("context_entity_results_dropdown", "style"),
+    Output("context_entity_results_dropdown", "data-limit"),
+    Output("context_entity_results_dropdown", "data-has-more"),
+    Output("context_has_more_store", "data"),
+    Input("context_entity_search_input", "value"),
+    Input("context_selected_entities_store", "data"),
+    Input("context_dropdown_open_store", "data"),
+    Input("context_result_limit_store", "data"),
+    Input({"type": "context_domain", "index": ALL}, "checked"),
+    Input({"type": "context_domain", "index": ALL}, "id"),
+)
+def update_search_results(query, selected, is_open, limit, filter_domain_checked, filter_domain_id):
+    filter_domains = set(possible_domains[filter_id["index"]] for check, filter_id in zip(filter_domain_checked, filter_domain_id) if check)
+    print(filter_domains)
+    hidden_style = {**DROPDOWN_BASE_STYLE, "display": "none"}
+    clean_q = " ".join((query or "").strip().split())
+    eff_limit = min(max(int(limit or CONTEXT_PAGE_SIZE), CONTEXT_PAGE_SIZE), CONTEXT_MAX_RESULTS)
+
+    if not is_open or len(clean_q) < 2:
+        return [], hidden_style, str(CONTEXT_PAGE_SIZE), "0", False
+
+    selected_ids = {item["value"] for item in (selected or [])}
+    raw_hits, hit_limit_reached = search_entities(clean_q, filter_domains, limit=eff_limit + len(selected_ids))
+    hits = [h for h in raw_hits if h["value"] not in selected_ids][:eff_limit]
+
+    rows = []
+    for h in hits:
+        rows.append(
+            html.Button(
+                **{"data-entity-id": h["value"]},
+                n_clicks=0,
+                style={
+                    "display": "flex",
+                    "justifyContent": "space-between",
+                    "alignItems": "baseline",
+                    "gap": "12px",
+                    "width": "100%",
+                    "padding": "6px 8px",
+                    "border": "none",
+                    "background": "transparent",
+                    "borderRadius": "4px",
+                    "cursor": "pointer",
+                    "textAlign": "left",
+                },
+                children=[
+                    dmc.Text(h["value"], size="xs", weight=600, style={"flexShrink": 0}),
+                    dmc.Text(h["name"], size="sm", color="dimmed", style={"flex": 1}),
+                ],
+            )
+        )
+
+    if not rows:
+        return [], hidden_style, str(eff_limit), "0", False
+
+    has_more = hit_limit_reached and eff_limit < CONTEXT_MAX_RESULTS
+    if has_more:
+        footer_text = f"Showing {len(hits)} hits — scroll down to load more (up to {CONTEXT_MAX_RESULTS})"
+    elif eff_limit >= CONTEXT_MAX_RESULTS and hit_limit_reached:
+        footer_text = f"Capped at {CONTEXT_MAX_RESULTS} hits — refine search for more specific matches"
+    else:
+        footer_text = f"{len(hits)} hits shown"
+
+    rows.append(
+        dmc.Text(
+            footer_text,
+            size="xs",
+            color="dimmed",
+            style={"padding": "6px 8px", "textAlign": "center"},
+        )
+    )
+
+    visible_style = {**DROPDOWN_BASE_STYLE, "display": "block"}
+    return (
+        dmc.Stack(spacing=2, children=rows),
+        visible_style,
+        str(eff_limit),
+        "1" if has_more else "0",
+        has_more,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 5. Auswahl entfernen
+# ---------------------------------------------------------------------------
+@app.callback(
+    Output("context_selected_entities_store", "data"),
+    Input({"type": "context_entity_remove", "index": ALL}, "n_clicks"),
+    State("context_selected_entities_store", "data"),
+    prevent_initial_call=True,
+)
+def toggle_entity_selection(remove_clicks, selected):
+    triggered = ctx.triggered_id
+    if not triggered or not isinstance(triggered, dict):
+        return dash.no_update
+
+    if ctx.triggered and not ctx.triggered[0].get("value"):
+        return dash.no_update
+
+    current = list(selected or [])
+    target_id = triggered["index"]
+
+    if triggered["type"] == "context_entity_remove":
+        current = [item for item in current if item["value"] != target_id]
+        return current
+
+    return dash.no_update
+
+
+# ---------------------------------------------------------------------------
+# 6. Badges rendern (ID + Name in der Badge-Box)
+# ---------------------------------------------------------------------------
+@app.callback(
+    Output("context_selected_entities_badges", "children"),
+    Input("context_selected_entities_store", "data"),
+)
+def render_selected_badges(selected):
+    items = selected or []
+    if not items:
+        return dmc.Text("No entities selected", size="xs", color="dimmed")
+
+    badges = [
+        dmc.Badge(
+            variant="outline",
+            color="gray",
+            size="md",
+            rightSection=dmc.ActionIcon(
+                "×",
+                id={"type": "context_entity_remove", "index": item["value"]},
+                size="xs",
+                variant="transparent",
+                n_clicks=0,
+            ),
+            children=f"{item['value']}: {item['name']}",
+        )
+        for item in items
+    ]
+
+    return dmc.Group(spacing="xs", children=badges)

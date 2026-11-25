@@ -48,6 +48,12 @@ function get_url(term_id){
     else if (term_id.startsWith("NCBI:")){
         return "https://www.ncbi.nlm.nih.gov/gene/" + term_id.split(":")[1];
     }
+    else if (term_id.startsWith("UBERON:")){
+        return "https://purl.obolibrary.org/obo/" + term_id.replace(":", "_");
+    }
+    else if (term_id.startsWith("CL:")){
+        return "https://purl.obolibrary.org/obo/" + term_id.replace(":", "_");
+    }
     else if (term_id.startsWith("ENS") || term_id.startsWith("WBGene") || term_id.startsWith("FBgn")){
         return "https://www.ensembl.org/id/" + term_id;
     }
