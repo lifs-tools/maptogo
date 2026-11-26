@@ -876,13 +876,7 @@ gc.enable()
 gc.freeze()
 
 ENTITIES = sorted([(k, *v) for k, v in ENTITIES.items()], key = lambda x: x[1].lower())
-ENTITIES_LOWER = [(eid, name, eid.lower(), name.lower(), domains) for eid, name, domains in ENTITIES]
-ENTITIES_LOOKUP_JSON = json.dumps(
-    {
-        eid: {"value": eid, "name": name}
-        for eid, name, domains in ENTITIES
-    }
-)
+ENTITIES = [(eid, name, eid.lower(), name.lower(), domains) for eid, name, domains in ENTITIES]
 
 
 
@@ -2436,10 +2430,9 @@ def layout():
                                     "flexDirection": "column",
                                 },
                                 children=[
-                                    dcc.Store(id="context_selected_entities_store", data=[]),
-                                    dcc.Store(id="context_dropdown_open_store", data=False),
-                                    dcc.Store(id="context_result_limit_store", data=CONTEXT_PAGE_SIZE),
-                                    dcc.Store(id="context_has_more_store", data=False),
+                                    dcc.Store(id="context_data_store", data={}),
+                                    dcc.Store(id="context_focus_store", data={}),
+                                    dcc.Store(id="context_scroll_store", data={}),
                                     dmc.SimpleGrid([
                                         html.Div([
                                             dmc.Text("Search a term:"),
@@ -2500,15 +2493,6 @@ def layout():
                     value = "parameters_tab_analysis",
                     style = {"marginTop": "10px"},
                 ),
-
-
-
-                # dmc.Title(
-                #     "Analysis parameters",
-                #     order = 5,
-                #     style = {"marginTop": "0px"},
-                # ),
-
                 dmc.Group(
                     html.Div([
                         dmc.Button(
@@ -3052,7 +3036,7 @@ def reset_maptogo(n_clicks):
     State("check_textarea_downregulated_metabolites", "checked"),
     State("check_textarea_upregulated_transcripts", "checked"),
     State("check_textarea_downregulated_transcripts", "checked"),
-    State("context_selected_entities_store", "data"),
+    State("context_data_store", "data"),
     prevent_initial_call = True,
 )
 def run_enrichment(
@@ -3093,7 +3077,7 @@ def run_enrichment(
     check_textarea_downregulated_metabolites,
     check_textarea_upregulated_transcripts,
     check_textarea_downregulated_transcripts,
-    context_selected_entities,
+    context_data_store,
 ):
     histogram_disabled = True
     num_enrichment_terms = "Entries: 0"
@@ -3178,7 +3162,7 @@ def run_enrichment(
             metabolite_set = metabolome,
             transcript_set = transcriptome,
             use_bounded_fatty_acyls = session.use_bounded_fatty_acyls,
-            context_selected_entities = context_selected_entities,
+            context_selected_entities = context_data_store.setdefault("selected", []),
         )
         session.num_background = len(lipidome) + len(proteome) + len(metabolome) + len(transcriptome)
         session.ontology = ontology
@@ -3416,7 +3400,7 @@ def filter_result_table(multiselect_values, multiselect_data, session_id):
     Input("check_textarea_upregulated_transcripts", "checked"),
     Input("check_textarea_downregulated_transcripts", "checked"),
     Input("sessionid", "children"),
-    Input("context_selected_entities_store", "data"),
+    Input("context_data_store", "data"),
     prevent_initial_call = True,
 )
 def update_background(
@@ -3458,7 +3442,7 @@ def update_background(
     check_textarea_upregulated_transcripts,
     check_textarea_downregulated_transcripts,
     session_id,
-    context_selected_entities,
+    context_data_store,
 ):
     num_all_lipids = sum(len(line) > 0 for line in all_lipids_list.split("\n"))
     num_regulated_lipids = sum(len(line) > 0 for line in regulated_lipids_list.split("\n"))
@@ -5500,13 +5484,11 @@ clientside_callback(
     """
 function (recorded_action) {
     var url = "https://lifs-tools.org/matomo/matomo.php?idsite=17&rec=1&e_c=MAPtoGO-%s&e_a=" + recorded_action;
-    console.log(url);
     var xhr = new XMLHttpRequest();
     xhr.open('GET', url, true);
     xhr.onreadystatechange = function () {
         if (xhr.readyState === 4) {
             if (xhr.status === 200) {
-                console.log("ok");
             }
         }
     };
@@ -6312,246 +6294,255 @@ def separate_updown_switch_changed(
     )
 
 
-def search_entities(query, filter_domains, limit=CONTEXT_PAGE_SIZE):
-    q = (query or "").strip().lower()
-    if len(q) < 3:
-        return [], False
 
-    cap = min(max(int(limit), CONTEXT_PAGE_SIZE), CONTEXT_MAX_RESULTS)
-    prefix_hits = []
-    substring_hits = []
+def search_entities(query, filter_domains, limit):
+    q = (query or "").strip().lower()
+    if len(q) < 3: return [], False
+
+    hit_list = []
     hit_limit_reached = False
     hits = set()
 
-    for eid, name, eid_l, name_l, domains in ENTITIES_LOWER:
+    # prefix search
+    for eid, name, eid_l, name_l, domains in ENTITIES:
         if eid in hits or filter_domains.isdisjoint(domains): continue
-        if q in {eid_l, name_l}:
-            prefix_hits.append({"value": eid, "name": name})
-            hits.add(q)
-            if len(prefix_hits) > cap:
+        if eid_l.startswith(q) or name_l.startswith(q):
+            hit_list.append({"value": eid, "name": name})
+            hits.add(eid)
+            if len(hits) > limit:
                 hit_limit_reached = True
                 break
 
+    # substring search
     if not hit_limit_reached:
-        for eid, name, eid_l, name_l, domains in ENTITIES_LOWER:
-            if eid in hits or filter_domains.isdisjoint(domains): continue
-            if eid_l.startswith(q) or name_l.startswith(q):
-                prefix_hits.append({"value": eid, "name": name})
-                hits.add(q)
-                if len(prefix_hits) > cap:
-                    hit_limit_reached = True
-                    break
-
-    if not hit_limit_reached:
-        for eid, name, eid_l, name_l, domains in ENTITIES_LOWER:
+        for eid, name, eid_l, name_l, domains in ENTITIES:
             if eid in hits or filter_domains.isdisjoint(domains): continue
             if q in eid_l or q in name_l:
-                substring_hits.append({"value": eid, "name": name})
-                hits.add(q)
-                if len(prefix_hits) + len(substring_hits) > cap:
+                hit_list.append({"value": eid, "name": name})
+                hits.add(eid)
+                if len(hits) > limit:
                     hit_limit_reached = True
                     break
 
-    combined = (prefix_hits + substring_hits)[:cap]
-    return combined, hit_limit_reached
+    return hit_list, hit_limit_reached
 
 
 
-# ---------------------------------------------------------------------------
-# 3. Fokus / Klick außerhalb / Fixed Positioning / Dynamic Scroll im Browser
-# ---------------------------------------------------------------------------
-app.clientside_callback(
-    f"""
-    function(query, currentOpen, currentLimit, hasMore, selectedEntities) {{
-        const CONTEXT_PAGE_SIZE = {CONTEXT_PAGE_SIZE};
-        const CONTEXT_MAX_RESULTS = {CONTEXT_MAX_RESULTS};
 
-        window._entitySelectorSelected = Array.isArray(selectedEntities) ? selectedEntities : [];
+clientside_callback(
+    """
+    function (input_id){
+        window._scroll_height = 0;
+        window._focus_blocked = false;
+        if (!input_id) return window.dash_clientside.no_update;
 
-        const applyPosition = () => {{
+        var input_element = document.getElementById(input_id);
+        if (!input_element) return window.dash_clientside.no_update;
+        input_element.addEventListener("focus", (event) => {
+            window._focus_blocked = true;
+            dash_clientside.set_props("context_focus_store", {data: true});
+            positionDropdown();
+             setTimeout(function() {
+                window._focus_blocked = false;
+            }, 500);
+        });
+        document.addEventListener("click", (event) => {
+            if (event.target === input_element || window._focus_blocked) return;
+            const dropdown = document.getElementById("context_entity_results_dropdown");
+            if (dropdown && dropdown.style.display === "block" && !dropdown.contains(event.target)){
+                dash_clientside.set_props("context_focus_store", {data: false});
+            }
+        });
+
+        const applyPosition = () => {
             const input = document.getElementById("context_entity_search_input");
             const dropdown = document.getElementById("context_entity_results_dropdown");
             if (!input || !dropdown) return;
             const rect = input.getBoundingClientRect();
             dropdown.style.position = "fixed";
-            dropdown.style.top = `${{Math.round(rect.bottom + 4)}}px`;
-            dropdown.style.left = `${{Math.round(rect.left)}}px`;
-            dropdown.style.width = `${{Math.round(rect.width)}}px`;
+            dropdown.style.top = `${Math.round(rect.bottom + 4)}px`;
+            dropdown.style.left = `${Math.round(rect.left)}px`;
+            dropdown.style.width = `${Math.round(rect.width)}px`;
             dropdown.style.zIndex = "9999";
-        }};
+        };
 
-        const positionDropdown = () => {{
+        const positionDropdown = () => {
             applyPosition();
             requestAnimationFrame(applyPosition);
-        }};
+        };
 
-        if (!window._entitySelectorCatalog) {{
-            window._entitySelectorCatalog = {ENTITIES_LOOKUP_JSON};
-        }}
-
-        if (!window._entitySelectorUiAttached) {{
-            window._entitySelectorUiAttached = true;
-            window._entityLastQuery = null;
-
-            document.addEventListener("click", (event) => {{
-                const wrapper = document.getElementById("context_entity_selector_wrapper");
-                const dropdown = document.getElementById("context_entity_results_dropdown");
-                const input = document.getElementById("context_entity_search_input");
-                if (!wrapper) return;
-                const insideWrapper = wrapper.contains(event.target);
-                const insideDropdown = dropdown && dropdown.contains(event.target);
-
-                if (insideDropdown) {{
-                    const candidate = event.target.closest("[data-entity-id]");
-                    if (candidate) {{
-                        const entityId = candidate.getAttribute("data-entity-id");
-                        const entity = window._entitySelectorCatalog[entityId];
-                        const current = Array.isArray(window._entitySelectorSelected)
-                            ? window._entitySelectorSelected
-                            : [];
-                        if (entity && !current.some((item) => item.value === entityId)) {{
-                            const next = current.concat([entity]);
-                            window._entitySelectorSelected = next;
-                            dash_clientside.set_props("context_selected_entities_store", {{ data: next }});
-                        }}
-                    }}
-                    return;
-                }}
-
-                if (!insideWrapper) {{
-                    if (input && typeof input.value === "string") {{
-                        input.setAttribute("data-closed-for-query", input.value);
-                    }}
-                    dash_clientside.set_props("context_dropdown_open_store", {{ data: false }});
-                }}
-            }}, true);
-
-            document.addEventListener("focusin", (event) => {{
-                const wrapper = document.getElementById("context_entity_selector_wrapper");
-                const input = document.getElementById("context_entity_search_input");
-                if (!wrapper || !input) return;
-
-                if (!wrapper.contains(event.target)) {{
-                    return;
-                }}
-
-                const val = (input.value || "").trim();
-                if (val.length >= 2) {{
-                    input.removeAttribute("data-closed-for-query");
-                    positionDropdown();
-                    dash_clientside.set_props("context_dropdown_open_store", {{ data: true }});
-                }}
-            }}, true);
-
-            document.addEventListener("scroll", (event) => {{
-                const dropdown = document.getElementById("context_entity_results_dropdown");
-                if (!dropdown) return;
-
-                if (event.target === dropdown) {{
-                    const nearBottom = dropdown.scrollTop + dropdown.clientHeight >= dropdown.scrollHeight - 36;
-                    if (!nearBottom) return;
-
-                    const curLim = Number(dropdown.getAttribute("data-limit") || CONTEXT_PAGE_SIZE);
-                    const canMore = dropdown.getAttribute("data-has-more") === "1";
-                    if (canMore && curLim < CONTEXT_MAX_RESULTS) {{
-                        const nextLim = Math.min(curLim + CONTEXT_PAGE_SIZE, CONTEXT_MAX_RESULTS);
-                        dropdown.setAttribute("data-limit", String(nextLim));
-                        dash_clientside.set_props("context_result_limit_store", {{ data: nextLim }});
-                    }}
-                    return;
-                }}
-
-                if (dropdown.style.display !== "none") {{
-                    positionDropdown();
-                }}
-            }}, true);
-
-            window.addEventListener("resize", () => {{
-                const dropdown = document.getElementById("context_entity_results_dropdown");
-                if (dropdown && dropdown.style.display !== "none") {{
-                    positionDropdown();
-                }}
-            }});
-        }}
-
-        const input = document.getElementById("context_entity_search_input");
-        const dropdown = document.getElementById("context_entity_results_dropdown");
-        const q = query || "";
-        const trimmed = q.trim();
-
-        let nextLimit = Number(currentLimit || CONTEXT_PAGE_SIZE);
-        if (q !== window._entityLastQuery) {{
-            window._entityLastQuery = q;
-            nextLimit = CONTEXT_PAGE_SIZE;
-            if (input) {{
-                input.removeAttribute("data-closed-for-query");
-            }}
-            if (dropdown) {{
-                dropdown.scrollTop = 0;
-                dropdown.setAttribute("data-limit", String(CONTEXT_PAGE_SIZE));
-            }}
-        }}
-
-        const closedFor = input ? input.getAttribute("data-closed-for-query") : null;
-
-        if (trimmed.length < 2) {{
-            return [false, CONTEXT_PAGE_SIZE];
-        }}
-        if (closedFor !== null && q === closedFor) {{
-            return [false, nextLimit];
-        }}
+        window.addEventListener("resize", () => {
+            const dropdown = document.getElementById("context_entity_results_dropdown");
+            if (dropdown && dropdown.style.display !== "none") {
+                positionDropdown();
+            }
+        });
         positionDropdown();
-        return [true, nextLimit];
-    }}
+
+        document.addEventListener("scroll", (event) => {
+            const dropdown = document.getElementById("context_entity_results_dropdown");
+            if (!dropdown) return;
+
+            if (event.target === dropdown) {
+                const nearBottom = dropdown.scrollTop + dropdown.clientHeight >= dropdown.scrollHeight - 36;
+                if (nearBottom && (dropdown.scrollTop > 0) && (window._scroll_height <= dropdown.scrollHeight)){
+                    dash_clientside.set_props("context_scroll_store", { data: true });
+                }
+                window._scroll_height = dropdown.scrollHeight;
+            }
+
+            if (dropdown.style.display !== "none") {
+                positionDropdown();
+            }
+        }, true);
+
+        return window.dash_clientside.no_update;
+    }
     """,
-    Output("context_dropdown_open_store", "data"),
-    Output("context_result_limit_store", "data"),
-    Input("context_entity_search_input", "value"),
-    State("context_dropdown_open_store", "data"),
-    State("context_result_limit_store", "data"),
-    State("context_has_more_store", "data"),
-    State("context_selected_entities_store", "data"),
+    Output("context_entity_search_input", "id"),
+    Input("context_entity_search_input", "id"),
 )
 
 
-# ---------------------------------------------------------------------------
-# 4. Trefferliste rendern (ID + Name sichtbar)
-# ---------------------------------------------------------------------------
+
+clientside_callback(
+    """
+    function (data_store){
+        if (!data_store){
+            return window.dash_clientside.no_update;
+        }
+        new_data_store = {};
+        for (var entry in data_store){
+            new_data_store[entry] = data_store[entry];
+        }
+        if (("scroll_top" in new_data_store) && (new_data_store["scroll_top"] == true)){
+            const resetScroll = () => {
+                const dropdown = document.getElementById("context_entity_results_dropdown");
+                if (dropdown) {
+                    dropdown.scrollTop = 0;
+                }
+            };
+            resetScroll();
+            requestAnimationFrame(resetScroll);
+            new_data_store["scroll_top"] = false;
+        }
+
+        if (!("resize" in data_store) || !data_store["resize"]){
+            return new_data_store;
+        }
+        new_data_store["resize"] = false;
+
+
+        const applyPosition = () => {
+            const input = document.getElementById("context_entity_search_input");
+            const dropdown = document.getElementById("context_entity_results_dropdown");
+            if (!input || !dropdown) return;
+            const rect = input.getBoundingClientRect();
+            dropdown.style.position = "fixed";
+            dropdown.style.top = `${Math.round(rect.bottom + 4)}px`;
+            dropdown.style.left = `${Math.round(rect.left)}px`;
+            dropdown.style.width = `${Math.round(rect.width)}px`;
+            dropdown.style.zIndex = "9999";
+        };
+
+        const positionDropdown = () => {
+            applyPosition();
+            requestAnimationFrame(applyPosition);
+        };
+        if ("remove_element" in new_data_store){
+            var add_element = document.getElementById(new_data_store["remove_element"]);
+            if (add_element != null){
+                add_element.style.display = "none";
+            }
+            new_data_store["remove_element"] = null;
+        }
+        if ("add_element" in new_data_store){
+            var add_element = document.getElementById(new_data_store["add_element"]);
+            if (add_element != null){
+                add_element.style.display = "flex";
+            }
+            new_data_store["add_element"] = null;
+        }
+
+        positionDropdown();
+        return new_data_store;
+    }
+    """,
+    Output("context_data_store", "data"),
+    Input("context_data_store", "data"),
+    prevent_initial_call=True,
+)
+
+
+
+
 @app.callback(
-    Output("context_entity_results_dropdown", "children"),
-    Output("context_entity_results_dropdown", "style"),
-    Output("context_entity_results_dropdown", "data-limit"),
-    Output("context_entity_results_dropdown", "data-has-more"),
-    Output("context_has_more_store", "data"),
+    Output("context_entity_results_dropdown", "children", allow_duplicate=True),
+    Output("context_entity_results_dropdown", "style", allow_duplicate=True),
+    Output("context_data_store", "data", allow_duplicate=True),
+    Output("context_selected_entities_badges", "children", allow_duplicate=True),
+    Output("context_focus_store", "data", allow_duplicate=True),
+    Output("context_scroll_store", "data", allow_duplicate=True),
     Input("context_entity_search_input", "value"),
-    Input("context_selected_entities_store", "data"),
-    Input("context_dropdown_open_store", "data"),
-    Input("context_result_limit_store", "data"),
+    Input("context_data_store", "data"),
     Input({"type": "context_domain", "index": ALL}, "checked"),
-    Input({"type": "context_domain", "index": ALL}, "id"),
+    State({"type": "context_domain", "index": ALL}, "id"),
+    Input({"type": "context_entity_add", "index": ALL}, "n_clicks"),
+    Input({"type": "context_entity_remove", "index": ALL}, "n_clicks"),
+    Input("context_focus_store", "data"),
+    Input("context_scroll_store", "data"),
+    prevent_initial_call = True,
 )
-def update_search_results(query, selected, is_open, limit, filter_domain_checked, filter_domain_id):
-    filter_domains = set(possible_domains[filter_id["index"]] for check, filter_id in zip(filter_domain_checked, filter_domain_id) if check)
-    print(filter_domains)
-    hidden_style = {**DROPDOWN_BASE_STYLE, "display": "none"}
-    clean_q = " ".join((query or "").strip().split())
-    eff_limit = min(max(int(limit or CONTEXT_PAGE_SIZE), CONTEXT_PAGE_SIZE), CONTEXT_MAX_RESULTS)
+def update_search_results(
+    context_entity_search_input,
+    context_data,
+    context_domain_checked,
+    context_domain_ids,
+    context_entity_add_clicks,
+    context_entity_remove_clicks,
+    context_focus_store,
+    context_scroll_store,
+):
+    if context_entity_search_input == None:
+        raise dash.exceptions.PreventUpdate
 
-    if not is_open or len(clean_q) < 2:
-        return [], hidden_style, str(CONTEXT_PAGE_SIZE), "0", False
+    input_triggered, context_domain_triggered, entity_add_triggered = False, False, False
+    scroll_triggered, entity_remove_triggered, focusin_triggered = False, False, False
+    for cc in callback_context.triggered:
+        input_triggered |= cc["prop_id"] == "context_entity_search_input.value"
+        context_domain_triggered |= cc["prop_id"].find('"type":"context_domain"') > -1
+        scroll_triggered |= cc["prop_id"] == "context_scroll_store.data" and context_scroll_store == True
+        entity_remove_triggered |= cc["prop_id"].find('"type":"context_entity_remove"') > -1
+        entity_add_triggered |= cc["prop_id"].find('"type":"context_entity_add"') > -1
+        focusin_triggered |= context_focus_store == True
 
-    selected_ids = {item["value"] for item in (selected or [])}
-    raw_hits, hit_limit_reached = search_entities(clean_q, filter_domains, limit=eff_limit + len(selected_ids))
-    hits = [h for h in raw_hits if h["value"] not in selected_ids][:eff_limit]
+    filter_domains = set(possible_domains[filter_id["index"]] for check, filter_id in zip(context_domain_checked, context_domain_ids) if check)
 
-    rows = []
-    for h in hits:
-        rows.append(
+    print(callback_context.triggered, input_triggered, context_domain_triggered, entity_add_triggered, scroll_triggered, entity_remove_triggered, focusin_triggered)
+
+    dropdown_children = dash.no_update
+    dropdown_style = dict(DROPDOWN_BASE_STYLE)
+    badges = dash.no_update
+    if input_triggered or context_domain_triggered or scroll_triggered:
+        pages = (
+            context_data.setdefault("pages", 1) + context_data.setdefault("reached_limit", False)
+            if scroll_triggered
+            else 1
+        )
+        items, reached_limit = search_entities(context_entity_search_input, filter_domains, CONTEXT_PAGE_SIZE * pages)
+        context_data["items"] = items
+        context_data["reached_limit"] = reached_limit
+        context_data["pages"] = pages
+        if input_triggered or context_domain_triggered:
+            context_data["scroll_top"] = True
+        selected = {entry["value"] for entry in context_data.setdefault("selected", [])}
+
+        dropdown_children = [
             html.Button(
-                **{"data-entity-id": h["value"]},
+                id={"type": "context_entity_add", "index": item["value"]},
                 n_clicks=0,
                 style={
-                    "display": "flex",
+                    "display": "none" if item["value"] in selected else "flex",
                     "justifyContent": "space-between",
                     "alignItems": "baseline",
                     "gap": "12px",
@@ -6563,97 +6554,81 @@ def update_search_results(query, selected, is_open, limit, filter_domain_checked
                     "cursor": "pointer",
                     "textAlign": "left",
                 },
+                className="mhs-dropdown-item",
                 children=[
-                    dmc.Text(h["value"], size="xs", weight=600, style={"flexShrink": 0}),
-                    dmc.Text(h["name"], size="sm", color="dimmed", style={"flex": 1}),
+                    dmc.Text(item["value"], size="xs", weight=600, style={"flexShrink": 0}),
+                    dmc.Text(item["name"], size="sm", color="dimmed", style={"flex": 1}),
                 ],
+            ) for item in items
+        ]
+
+        if reached_limit:
+            footer_text = f"Showing {len(items)} hits — scroll down to load more"
+        else:
+            footer_text = f"{len(items)} hits shown"
+
+        dropdown_children.append(
+            dmc.Text(
+                footer_text,
+                size="xs",
+                color="dimmed",
+                style={"padding": "6px 8px", "textAlign": "center"},
             )
         )
 
-    if not rows:
-        return [], hidden_style, str(eff_limit), "0", False
-
-    has_more = hit_limit_reached and eff_limit < CONTEXT_MAX_RESULTS
-    if has_more:
-        footer_text = f"Showing {len(hits)} hits — scroll down to load more (up to {CONTEXT_MAX_RESULTS})"
-    elif eff_limit >= CONTEXT_MAX_RESULTS and hit_limit_reached:
-        footer_text = f"Capped at {CONTEXT_MAX_RESULTS} hits — refine search for more specific matches"
     else:
-        footer_text = f"{len(hits)} hits shown"
+        items = context_data.setdefault("items", [])
 
-    rows.append(
-        dmc.Text(
-            footer_text,
-            size="xs",
-            color="dimmed",
-            style={"padding": "6px 8px", "textAlign": "center"},
+    if entity_add_triggered or entity_remove_triggered:
+        items = {item["value"]: item for item in items}
+        selected = context_data.setdefault("selected", [])
+        if entity_add_triggered:
+            callback_entry = [
+                cc["prop_id"]
+                for cc in callback_context.triggered
+                if cc["prop_id"].find('"type":"context_entity_add"') > -1
+            ][0]
+            add_id = json.loads(callback_entry.split(".")[0])["index"]
+            selected.append(items[add_id])
+            context_data["remove_element"] = '{"index":"' + add_id + '","type":"context_entity_add"}'
+
+        elif entity_remove_triggered:
+            callback_entry = [
+                cc["prop_id"]
+                for cc in callback_context.triggered
+                if cc["prop_id"].find('"type":"context_entity_remove"') > -1
+            ][0]
+            remove_id = json.loads(callback_entry.split(".")[0])["index"]
+            selected = [s for s in selected if s["value"] != remove_id]
+            context_data["add_element"] = '{"index":"' + remove_id + '","type":"context_entity_add"}'
+
+        context_data["resize"] = True
+        context_data["selected"] = selected
+        badges = dmc.Group(
+            spacing="xs",
+            children=[
+                dmc.Badge(
+                    variant="outline",
+                    color="gray",
+                    size="md",
+                    rightSection=dmc.ActionIcon(
+                        "×",
+                        id={"type": "context_entity_remove", "index": select["value"]},
+                        size="xs",
+                        variant="transparent",
+                        n_clicks=0,
+                    ),
+                    children=f"{select['value']}: {select['name']}",
+                )
+                for select in selected
+            ]
         )
+
+    dropdown_style["display"] = (
+        "block"
+        if (
+            (context_domain_triggered or input_triggered or scroll_triggered or entity_add_triggered or focusin_triggered)
+            and len(items) > 0
+        ) else "none"
     )
-
-    visible_style = {**DROPDOWN_BASE_STYLE, "display": "block"}
-    return (
-        dmc.Stack(spacing=2, children=rows),
-        visible_style,
-        str(eff_limit),
-        "1" if has_more else "0",
-        has_more,
-    )
-
-
-# ---------------------------------------------------------------------------
-# 5. Auswahl entfernen
-# ---------------------------------------------------------------------------
-@app.callback(
-    Output("context_selected_entities_store", "data"),
-    Input({"type": "context_entity_remove", "index": ALL}, "n_clicks"),
-    State("context_selected_entities_store", "data"),
-    prevent_initial_call=True,
-)
-def toggle_entity_selection(remove_clicks, selected):
-    triggered = ctx.triggered_id
-    if not triggered or not isinstance(triggered, dict):
-        return dash.no_update
-
-    if ctx.triggered and not ctx.triggered[0].get("value"):
-        return dash.no_update
-
-    current = list(selected or [])
-    target_id = triggered["index"]
-
-    if triggered["type"] == "context_entity_remove":
-        current = [item for item in current if item["value"] != target_id]
-        return current
-
-    return dash.no_update
-
-
-# ---------------------------------------------------------------------------
-# 6. Badges rendern (ID + Name in der Badge-Box)
-# ---------------------------------------------------------------------------
-@app.callback(
-    Output("context_selected_entities_badges", "children"),
-    Input("context_selected_entities_store", "data"),
-)
-def render_selected_badges(selected):
-    items = selected or []
-    if not items:
-        return dmc.Text("No entities selected", size="xs", color="dimmed")
-
-    badges = [
-        dmc.Badge(
-            variant="outline",
-            color="gray",
-            size="md",
-            rightSection=dmc.ActionIcon(
-                "×",
-                id={"type": "context_entity_remove", "index": item["value"]},
-                size="xs",
-                variant="transparent",
-                n_clicks=0,
-            ),
-            children=f"{item['value']}: {item['name']}",
-        )
-        for item in items
-    ]
-
-    return dmc.Group(spacing="xs", children=badges)
+    return dropdown_children, dropdown_style, context_data, badges, False, False

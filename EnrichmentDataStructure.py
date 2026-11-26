@@ -576,12 +576,6 @@ class EnrichmentOntology:
         try:
             with zstd.open(file_name, mode="rt", encoding="utf-8", newline = "") as f:
                 term_list = [(OntologyTerm(category_dict, domain_dict, *(row := line.strip("\n").split("\t"))), row[4]) for line in f]
-                # term_list = []
-                # for i, line in enumerate(f):
-                #     try:
-                #         term_list.append((OntologyTerm(category_dict, domain_dict, *(row := line.strip("\n").split("\t"))), row[4]))
-                #     except Exception as e:
-                #         print(i, e)
 
             for term, synonyms in term_list:
                 term.relations = [term_list[p][0] for p in term.relations]
@@ -835,7 +829,8 @@ class EnrichmentOntology:
                 context_term_id = context_selected_entity["value"]
                 if context_term_id not in self.ontology_terms: continue
                 context_count += self.ontology_terms[context_term_id] in parent_nodes
-            if context_count > 0: context_molecule_boost[molecule_input_name] = context_count
+            if context_count > 0:
+                context_molecule_boost[molecule_input_name] = context_count
 
         # prepare search terms data structure for correct weight output
         search_term_results = {}
@@ -844,8 +839,7 @@ class EnrichmentOntology:
             weights = {}
             for molecules, weight in term_molecules.items():
                 for molecule in molecules:
-                    #w = weight * ((1 + 0.5 * (context_molecule_boost[molecule]**2 if molecule in context_molecule_boost else 0) / len_context_selected_entities) if len_context_selected_entities > 0 else 1)
-                    w = weight * (sqrt(context_molecule_boost[molecule]) if molecule in context_molecule_boost else 1)
+                    w = weight * (1 + 0.5 * sqrt(context_molecule_boost[molecule]) if molecule in context_molecule_boost else 1)
                     weights[molecule] = max(w, weights.setdefault(molecule, 0))
             search_term_results[term] = weights
 
@@ -1009,6 +1003,7 @@ class EnrichmentOntology:
         return results
 
 
+    @maptogo_profile
     def enrichment_analysis(self, separate_updown_switch, search_terms, background_molecules, target_molecules, enrichment_domains, term_regulation = "greater", multiple_test_correction = "no"):
         if separate_updown_switch:
             return self.enrichment_analysis_separate_updown(
